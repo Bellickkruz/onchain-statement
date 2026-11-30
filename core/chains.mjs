@@ -8,7 +8,7 @@ export const CHAINS = {
   base: { key: "base", chainId: 8453, name: "Base", source: "blockscout", blockscout: "https://base.blockscout.com", ankr: "base", paidOnBlockscout: true, llama: "base", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://basescan.org/tx/", l2: true },
   arbitrum: { key: "arbitrum", chainId: 42161, name: "Arbitrum", source: "blockscout", blockscout: "https://arbitrum.blockscout.com", llama: "arbitrum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://arbiscan.io/tx/", l2: true },
   optimism: { key: "optimism", chainId: 10, name: "Optimism", source: "blockscout", blockscout: "https://optimism.blockscout.com", llama: "optimism", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://optimistic.etherscan.io/tx/", l2: true },
-  polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
+  polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", ankr: "polygon", paidOnBlockscout: true, llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
   robinhood: { key: "robinhood", chainId: 4663, name: "Robinhood Chain", source: "blockscout", blockscout: "https://robinhoodchain.blockscout.com", llama: "robinhood", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://robinhoodchain.blockscout.com/tx/", l2: true },
   bnb: { key: "bnb", name: "BNB Chain", source: "ankr", ankr: "bsc", llama: "bsc", native: { symbol: "BNB", id: "coingecko:binancecoin" }, explorer: "https://bscscan.com/tx/", l2: true },
   hyperevm: { key: "hyperevm", name: "HyperEVM", source: "etherscan", chainId: 999, llama: "hyperliquid", native: { symbol: "HYPE", id: "coingecko:hyperliquid" }, explorer: "https://hyperevmscan.io/tx/", l2: true },
@@ -19,10 +19,11 @@ export const HYPERCORE = { key: "hypercore", name: "Hyperliquid", explorer: "htt
 
 export const chainInfo = (key) => CHAINS[key] ?? (key === "hypercore" ? HYPERCORE : { key, name: key, explorer: "", l2: true });
 
-// Base is a "featured" chain on Blockscout's universal API (paid plans only). With an Ankr key we read
-// Base from Ankr; otherwise from base.blockscout.com directly, without the key.
+// Base and Polygon are "featured" chains on Blockscout's universal API (paid plans only), and their own
+// explorers refuse servers, so on a hosted server with BLOCKSCOUT_API_KEY they are read from Ankr
+// (off until ANKR_API_KEY is set). Locally, with no Blockscout key, their explorers still work.
 export function sourceOf(c, env = process.env) {
-  if (c.paidOnBlockscout && env.ANKR_API_KEY) return "ankr";
+  if (c.paidOnBlockscout && (env.ANKR_API_KEY || env.BLOCKSCOUT_API_KEY)) return "ankr";
   return c.source;
 }
 
