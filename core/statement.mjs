@@ -304,6 +304,8 @@ function periodLabel(from, to) {
 
 const txKey = (m) => `${m.chain}|${m.hash}`;
 
+const MAJORS = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC", "STETH", "WSTETH", "RETH", "CBETH", "WEETH", "EZETH", "BNB", "WBNB", "POL", "MATIC", "WPOL", "ARB", "OP", "HYPE", "WHYPE", "SOL", "LINK", "UNI", "AAVE"]);
+
 export function compute(address, range, chains, holdings, priceAt, trading = null, nftHeld = []) {
   const moves = [];
   const pending = [];
@@ -352,6 +354,16 @@ export function compute(address, range, chains, holdings, priceAt, trading = nul
     if (!known || m.dir === "self") { unpriced++; continue; }
     const near = known.reduce((b, x) => (Math.abs(x.ts - m.ts) < Math.abs(b.ts - m.ts) ? x : b));
     moves.push({ ...m, usd: m.amount * near.price, implied: true });
+  }
+  // Unsolicited airdrops: someone sends the wallet a huge bag of a thin token (e.g. memecoins dumped on
+  // famous wallets). Price × amount can be millions that could never be sold. A non-major token the wallet
+  // only ever received, worth over $250k in one transfer, is left out of the totals.
+  const sentOut = new Set(moves.filter((m) => m.dir === "out" && m.asset?.id).map((m) => m.asset.id));
+  for (let i = moves.length - 1; i >= 0; i--) {
+    const m = moves[i];
+    if (m.dir !== "in" || m.kind !== "token" || m.usd <= 250_000 || isStable(m.asset?.symbol) || MAJORS.has(String(m.asset?.symbol).toUpperCase()) || sentOut.has(m.asset?.id)) continue;
+    moves.splice(i, 1);
+    unpriced++;
   }
   moves.sort((a, b) => b.ts - a.ts);
 

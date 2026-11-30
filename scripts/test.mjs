@@ -421,3 +421,17 @@ test("NFT gallery: images made safe, spam hidden, floors attached", async () => 
     globalThis.fetch = real;
   }
 });
+
+test("giant unsolicited airdrops of thin tokens don't count as volume", () => {
+  const W = "0x1111111111111111111111111111111111111111", X = "0x5ca0000000000000000000000000000000000002";
+  const DUMP = { id: "base:0xdump", symbol: "XRGE" }, USDC = { id: "base:0xusdc", symbol: "USDC" };
+  const t = Date.UTC(2026, 4, 1) / 1000;
+  const moves = [
+    { chain: "base", hash: "0xa", ts: t, from: X, to: W, dir: "in", amount: 1e12, asset: DUMP, kind: "token" },     // "worth" $100M
+    { chain: "base", hash: "0xb", ts: t, from: X, to: W, dir: "in", amount: 500_000, asset: USDC, kind: "token" },  // real $500k
+  ];
+  const chains = [{ chain: "base", moves, gas: [], calls: [], nfts: [], sent: 0, since: null, partial: false }];
+  const s = compute(W, { from: t - 10, to: t + 10 }, chains, [], (id) => (id === DUMP.id ? 0.0001 : 1));
+  assert.equal(s.inUsd, 500_000, "the stablecoin counts, the dumped token doesn't");
+  assert.equal(s.unpriced, 1);
+});
