@@ -148,8 +148,30 @@ export async function fetchChain(chain, address, range) {
   return { chain, moves, gas, calls, nfts, sent, since, partial: txs.partial || tokens.partial || nft721.partial };
 }
 
-// ---------- Ankr (BNB Chain) ----------
-async function ankr(method, params) {
+// ---------- Ankr (BNB Chain, plus Base and Polygon on hosted servers) ----------
+// The free plan has a low call rate, so calls go one at a time, spaced out, and wait when told to.
+let ankrNext = 0;
+async function ankrSlot() {
+  const now = Date.now();
+  const slot = Math.max(now, ankrNext);
+  ankrNext = slot + 700;
+  if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
+}
+async function ankr(method, params, tries = 0) {
+  await ankrSlot();
+  try {
+    return await ankrOnce(method, params);
+  } catch (e) {
+    const wait = /retry in (\d+)s/i.exec(e.message)?.[1];
+    if ((wait || e.status === 429) && tries < 2) {
+      const ms = Math.min(Number(wait ?? 5), 12) * 1000;
+      ankrNext = Math.max(ankrNext, Date.now() + ms);
+      return ankr(method, params, tries + 1);
+    }
+    throw e;
+  }
+}
+async function ankrOnce(method, params) {
   const res = await fetch(`https://rpc.ankr.com/multichain/${process.env.ANKR_API_KEY}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -163,7 +185,7 @@ async function ankr(method, params) {
   return body.result;
 }
 
-async function ankrPages(method, params, key) {
+async function ankrPages(method, params, key, deadline = Infinity) {
   const out = [];
   let pageToken;
   for (let i = 0; i < MAX_PAGES; i++) {
@@ -171,6 +193,7 @@ async function ankrPages(method, params, key) {
     out.push(...(r?.[key] ?? []));
     pageToken = r?.nextPageToken;
     if (!pageToken) return { rows: out, partial: false };
+    if (Date.now() > deadline) break;
   }
   return { rows: out, partial: true };
 }
@@ -180,8 +203,8 @@ async function fetchChainAnkr(chain, address, { from, to }) {
   const c = CHAINS[chain];
   const base = { blockchain: c.ankr, address: [me], fromTimestamp: from, toTimestamp: to };
   const [txs, tokens] = await Promise.all([
-    ankrPages("ankr_getTransactionsByAddress", base, "transactions"),
-    ankrPages("ankr_getTokenTransfers", base, "transfers"),
+    ankrPages("ankr_getTransactionsByAddress", base, "transactions", range.deadline),
+    ankrPages("ankr_getTokenTransfers", base, "transfers", range.deadline),
   ]);
   const dir = (f, t) => (f === me && t === me ? "self" : f === me ? "out" : "in");
   const moves = [], gas = [], calls = [];
