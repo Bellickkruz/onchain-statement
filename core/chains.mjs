@@ -11,6 +11,7 @@ export const CHAINS = {
   polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", ankr: "polygon", paidOnBlockscout: true, llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
   robinhood: { key: "robinhood", chainId: 4663, name: "Robinhood Chain", source: "blockscout", blockscout: "https://robinhoodchain.blockscout.com", llama: "robinhood", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://robinhoodchain.blockscout.com/tx/", l2: true },
   bnb: { key: "bnb", chainId: 56, name: "BNB Chain", source: "ankr", ankr: "bsc", llama: "bsc", native: { symbol: "BNB", id: "coingecko:binancecoin" }, explorer: "https://bscscan.com/tx/", l2: true },
+  solana: { key: "solana", name: "Solana", source: "helius", svm: true, llama: "solana", native: { symbol: "SOL", id: "coingecko:solana" }, explorer: "https://solscan.io/tx/", l2: true },
   hyperevm: { key: "hyperevm", name: "HyperEVM", source: "etherscan", chainId: 999, llama: "hyperliquid", native: { symbol: "HYPE", id: "coingecko:hyperliquid" }, explorer: "https://hyperevmscan.io/tx/", l2: true },
 };
 
@@ -29,11 +30,18 @@ export function sourceOf(c, env = process.env) {
 
 // A chain is on when its data source is available (keys are optional and switch chains on).
 export function enabledChains(env = process.env) {
-  return Object.values(CHAINS).filter((c) => { const s = sourceOf(c, env); return s === "blockscout" || (s === "ankr" && env.ANKR_API_KEY) || (s === "etherscan" && env.ETHERSCAN_API_KEY); }).map((c) => c.key);
+  return Object.values(CHAINS).filter((c) => { const s = sourceOf(c, env); return s === "blockscout" || (s === "ankr" && env.ANKR_API_KEY) || (s === "etherscan" && env.ETHERSCAN_API_KEY) || (s === "helius" && env.HELIUS_API_KEY); }).map((c) => c.key);
 }
 export const disabledChains = (env = process.env) => Object.keys(CHAINS).filter((k) => !enabledChains(env).includes(k));
 
 export const isEvmAddress = (s) => typeof s === "string" && /^0x[0-9a-fA-F]{40}$/.test(s);
+// Solana addresses are base58 and case-sensitive: never lowercase them.
+export const isSolAddress = (s) => typeof s === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+export const isWalletAddress = (s) => isEvmAddress(s) || isSolAddress(s);
+// The form we store and compare: EVM lowercased, Solana exactly as given.
+export const normAddress = (s) => (isEvmAddress(String(s)) ? String(s).toLowerCase() : String(s ?? "").trim());
+// Which chains an address can live on.
+export const chainsFor = (address, env = process.env) => enabledChains(env).filter((k) => (isSolAddress(address) ? CHAINS[k].svm : !CHAINS[k].svm));
 
 const STABLES = new Set(["USDC", "USDT", "DAI", "USDC.E", "USDBC", "USDE", "PYUSD", "FDUSD", "GHO", "USDS", "CRVUSD", "LUSD", "FRAX", "TUSD", "EURC", "USDT0", "USD₮0", "BUSD", "USDH", "USD1"]);
 export const isStable = (symbol) => STABLES.has(String(symbol ?? "").toUpperCase());

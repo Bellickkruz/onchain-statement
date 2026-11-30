@@ -374,3 +374,5 @@ body.calm .tilt { transform: none !important; }
 .v-send-side { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .v-manual { margin-top: 10px; font-size: 14px; }
 .v-manual summary { cursor: pointer; opacity: .85; }
+
+.v-chain-opt[hidden] { display: none; }

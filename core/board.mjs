@@ -1,5 +1,5 @@
 // Referrals and the leaderboard, on top of the store.
-import { isEvmAddress } from "./chains.mjs";
+import { isWalletAddress, normAddress } from "./chains.mjs";
 import { readShare } from "./share.mjs";
 import { provesOwner } from "./verify.mjs";
 import * as store from "./store.mjs";
@@ -14,9 +14,9 @@ export const REFERRAL_MIN = { volumeUsd: 100, txCount: 3 };
 //  - one referral per visitor (browser + network) per referrer;
 //  - at most 15 referrals a day from one network.
 export async function recordReferral(statement, ref, visitor) {
-  const referrer = String(ref ?? "").toLowerCase();
+  const referrer = normAddress(ref);
   const wallet = statement.address;
-  if (statement.source !== "live" || !isEvmAddress(referrer) || referrer === wallet) return false;
+  if (statement.source !== "live" || !isWalletAddress(referrer) || referrer === wallet) return false;
   if (statement.tierVolumeUsd < REFERRAL_MIN.volumeUsd || statement.txCount < REFERRAL_MIN.txCount) return false;
   if (visitor?.id && !(await store.setIfNew(`refv:${referrer}:${visitor.id}`, "1"))) return false;
   if (visitor?.net) {
@@ -37,15 +37,15 @@ export async function referralCount(address) {
 // `proofs`: { [address]: ownership proof }, one for every wallet in the statement.
 export async function joinBoard(token, proofs = {}) {
   const card = readShare(token);
-  if (!card || !isEvmAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
+  if (!card || !isWalletAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
   if (card.p !== String(year())) throw Object.assign(new Error(`Only full-year ${year()} statements can join the leaderboard. Reset the dates to this year and try again.`), { status: 400 });
   if (card.demo) throw Object.assign(new Error("The demo wallet can't join the leaderboard."), { status: 400 });
   // One person, one entry. Each wallet can sit in only one entry on the board:
   //  - adding wallets later (A, then A+B or B+A) replaces the older entry instead of adding a second one;
   //  - checking a single wallet that's already inside a bigger combined entry doesn't shrink that entry.
   const y = year(), board = `lb:vol:${y}`;
-  const me = card.w.toLowerCase();
-  const ws = [...new Set([me, ...(Array.isArray(card.ws) ? card.ws : [])].map((a) => String(a).toLowerCase()))].filter(isEvmAddress).slice(0, 5);
+  const me = normAddress(card.w);
+  const ws = [...new Set([me, ...(Array.isArray(card.ws) ? card.ws : [])].map(normAddress))].filter(isWalletAddress).slice(0, 5);
   const unproven = ws.filter((a) => !provesOwner(proofs?.[a], a));
   if (unproven.length) throw Object.assign(new Error("Prove you own your wallet to join the leaderboard."), { status: 403, unproven });
   const owners = await store.getMany(ws.map((a) => `own:${y}:${a}`));

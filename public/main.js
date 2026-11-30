@@ -22,7 +22,8 @@ const signed0 = (n) => `${n >= 0 ? "+" : ""}${usd0(n)}`;
 const amt = (n) => Number(n).toLocaleString("en-US", { maximumSignificantDigits: 6 });
 const short = (a) => (a && a.startsWith("0x") ? `${a.slice(0, 6)}…${a.slice(-4)}` : a ?? "");
 const date = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-const isAddr = (s) => /^0x[0-9a-fA-F]{40}$/.test(s ?? "");
+const isAddr = (s) => /^0x[0-9a-fA-F]{40}$/.test(s ?? "") || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s ?? "");
+const isSol = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s ?? "");
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
@@ -51,7 +52,7 @@ $("to").value = today.toISOString().slice(0, 10);
 
 // Whoever's link brought you here gets the referral (first link wins).
 const qs = new URLSearchParams(location.search);
-if (isAddr(qs.get("ref")) && !store.get("os_ref")) store.set("os_ref", qs.get("ref").toLowerCase());
+if (isAddr(qs.get("ref")) && !store.get("os_ref")) store.set("os_ref", isSol(qs.get("ref")) ? qs.get("ref") : qs.get("ref").toLowerCase());
 
 const LOADING = ["Diving into Ethereum…", "Counting your Base receipts…", "Checking Arbitrum, Optimism and BNB…", "Reading your Hyperliquid trades…", "Pricing every transfer on the day it happened…", "Asking the whales for directions…", "Stamping your statement…"];
 let loadingTimer;
@@ -91,7 +92,7 @@ function addWalletRow(value = "") {
   if (walletInputs().length >= MAX_WALLETS) return;
   const row = el("div", "wallet-row");
   const input = el("input", "wallet");
-  input.placeholder = "Another 0x… wallet or ENS name";
+  input.placeholder = "Another wallet: 0x…, ENS or Solana";
   input.spellcheck = false;
   input.value = value;
   const rm = el("button", "rm", "×");
@@ -135,6 +136,7 @@ const PROOF_CHAINS = [
   { key: "bnb", name: "BNB Chain", gas: "under $0.01", coin: "BNB" },
   { key: "robinhood", name: "Robinhood Chain", gas: "under $0.01", coin: "ETH" },
   { key: "ethereum", name: "Ethereum", gas: "about $0.05–$1", coin: "ETH" },
+  { key: "solana", name: "Solana", gas: "under $0.01", coin: "SOL", svm: true },
 ];
 let proofChain = "base";
 $("v-chains").replaceChildren(...PROOF_CHAINS.map((c) => {
@@ -149,6 +151,14 @@ $("v-chains").replaceChildren(...PROOF_CHAINS.map((c) => {
   return b;
 }));
 const markChain = () => document.querySelectorAll(".v-chain-opt").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.chain === proofChain)));
+// Solana wallets prove on Solana; 0x wallets on the EVM chains.
+function fitChains(address) {
+  const sol = isSol(address);
+  document.querySelectorAll(".v-chain-opt").forEach((b) => { b.hidden = !!PROOF_CHAINS.find((c) => c.key === b.dataset.chain)?.svm !== sol; });
+  if (sol) proofChain = "solana";
+  else if (proofChain === "solana") proofChain = "base";
+  markChain();
+}
 markChain();
 let challenge = null, verifyQueue = [], polling = null;
 
@@ -165,6 +175,7 @@ async function newChallenge() {
   clearInterval(polling);
   $("v-msg").textContent = "";
   $("v-who").textContent = `${verifyQueue.length > 1 ? `Wallet 1 of ${verifyQueue.length}: ` : "Wallet: "}${address}`;
+  fitChains(address);
   $("v-amount").textContent = "…";
   $("v-qr").replaceChildren();
   challenge = null;
@@ -173,14 +184,15 @@ async function newChallenge() {
     const c = await res.json();
     if (!res.ok) throw new Error(c.error);
     // Belt and braces: the pre-filled send must go to the wallet itself, nowhere else.
-    if (c.address !== address || !c.link.startsWith(`ethereum:${address}@`)) throw new Error("Something's off with that check. Start again.");
+    if (c.address !== address || !(c.link.startsWith(`ethereum:${address}@`) || c.link.startsWith(`solana:${address}?`))) throw new Error("Something's off with that check. Start again.");
     challenge = c;
     $("v-chain-name").textContent = c.chainName;
     $("v-amount").textContent = `${c.amount} ${c.symbol}`;
     $("v-amount2").textContent = `${c.amount} ${c.symbol}`;
     $("v-addr").textContent = c.address;
     $("v-open").href = c.link;
-    $("v-mm").href = c.metamask;
+    $("v-mm").hidden = !c.metamask;
+    if (c.metamask) $("v-mm").href = c.metamask;
     // Our own SVG of black squares, built from the link (no outside data in it).
     $("v-qr").innerHTML = qrSvg(c.link, 6);
     copyBtn($("v-copy-amt"), c.amount);
@@ -376,7 +388,7 @@ function render(s) {
     const tr = el("tr");
     const td = el("td", "who", x.label || short(x.address));
     if (x.contract) td.append(el("span", "tag", "app"));
-    if (x.label && x.address.startsWith("0x")) td.append(el("small", null, short(x.address)));
+    if (x.label && !x.address.startsWith("sol:")) td.append(el("small", null, short(x.address)));
     tr.append(td, el("td", "num", `${x.count}×`), el("td", "num", usd(x.usd)));
     return tr;
   }), empty);
@@ -549,7 +561,7 @@ function render(s) {
       : r.dir === "out" ? `Sent ${amt(r.amount)} ${r.symbol} to ${who(r.counterparty)}${multi ? ` from ${who(r.wallet)}` : ""}`
       : multi && r.other ? `Moved ${amt(r.amount)} ${r.symbol} from ${who(r.wallet)} to ${who(r.other)}` : `Moved ${amt(r.amount)} ${r.symbol} to yourself`;
     const d = el("td", "desc", verb);
-    if (live && r.explorer && r.hash?.length === 66) {
+    if (live && r.explorer && (r.hash?.length === 66 || (r.chain === "Solana" && /^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(r.hash ?? "")))) {
       const link = el("a", null, "view ↗");
       link.href = r.explorer;
       link.target = "_blank";

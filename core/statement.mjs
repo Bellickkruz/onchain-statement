@@ -1,5 +1,6 @@
 // Turns a wallet's history into an account statement.
-import { chainInfo, CHAINS, disabledChains, enabledChains, isEvmAddress, isStable, SPAM_WORDS } from "./chains.mjs";
+import { chainInfo, CHAINS, chainsFor, disabledChains, isEvmAddress, isSolAddress, isStable, isWalletAddress, normAddress, SPAM_WORDS } from "./chains.mjs";
+import { appName } from "./solana.mjs";
 import { fetchChain, fetchHoldings, fetchLabels, fetchNftGallery, fetchPrices, safeImage } from "./fetch.mjs";
 import { fetchHyperliquid, HL_BRIDGE } from "./hyperliquid.mjs";
 import { getJson, UpstreamError } from "./http.mjs";
@@ -36,10 +37,11 @@ async function resolveEns(name) {
   throw new UpstreamError(`Couldn't find the wallet for ${name}. Check the spelling or paste the 0x… address.`, 400);
 }
 
-// "0xabc, 0xdef" / newline / space separated, or an array. Returns unique lowercase addresses.
+// "0xabc, 0xdef" / newline / space separated, or an array. Returns unique addresses:
+// 0x… and ENS lowercased, Solana kept exactly as typed (its addresses are case-sensitive).
 export function parseWallets(input) {
   const parts = (Array.isArray(input) ? input : String(input ?? "").split(/[\s,;]+/)).map((x) => String(x).trim()).filter(Boolean);
-  return [...new Set(parts.map((x) => x.toLowerCase()))];
+  return [...new Set(parts.map((x) => (/^0x/i.test(x) || /\.eth$/i.test(x) || x.toLowerCase() === "demo" ? x.toLowerCase() : x)))];
 }
 
 // Several wallets as one account: transfers between them become "to yourself", and a transaction
@@ -95,7 +97,9 @@ function mergeTrading(list) {
 
 async function fetchWallet(address, range) {
   const errors = [];
-  const keys = enabledChains();
+  const keys = chainsFor(address);
+  const sol = isSolAddress(address);
+  if (sol && !keys.length) throw new UpstreamError("Solana isn't switched on for this site yet.", 400);
   const [settled, hl, gallery] = await Promise.all([
     Promise.all(keys.map(async (k) => {
       try {
@@ -106,12 +110,12 @@ async function fetchWallet(address, range) {
         return null;
       }
     })),
-    fetchHyperliquid(address, range).catch((e) => {
+    sol ? Promise.resolve(null) : fetchHyperliquid(address, range).catch((e) => {
       errors.push({ chain: "Hyperliquid", error: e.message });
       return null;
     }),
     // Pictures of the NFTs held now: OpenSea when a key is set (better images), Blockscout otherwise.
-    Promise.all(keys.map((k) => (openseaEnabled() ? fetchOpenseaNfts(k, address) : Promise.resolve([]))
+    Promise.all(keys.filter((k) => !CHAINS[k].svm).map((k) => (openseaEnabled() ? fetchOpenseaNfts(k, address) : Promise.resolve([]))
       .then((list) => (list.length ? list : fetchNftGallery(k, address))).catch(() => []))).then((x) => x.flat()),
   ]);
   const chains = settled.filter(Boolean).map((x) => x.hist);
@@ -136,14 +140,14 @@ async function fetchWallet(address, range) {
 export async function buildStatement(input, { from: fromStr, to: toStr, now = Date.now() } = {}) {
   const list = parseWallets(input);
   const demo = list.length === 1 && (list[0] === "demo" || list[0] === DEMO_ADDRESS);
-  if (!list.length) throw new UpstreamError("Paste a 0x… wallet address.", 400);
+  if (!list.length) throw new UpstreamError("Paste a wallet address (0x…, ENS or Solana).", 400);
   if (list.length > MAX_WALLETS) throw new UpstreamError(`You can combine up to ${MAX_WALLETS} wallets.`, 400);
   if (!demo) {
     // ENS names (bellick.eth) are looked up to their address.
     for (let i = 0; i < list.length; i++) if (/^[a-z0-9-_.]+\.eth$/.test(list[i])) list[i] = await resolveEns(list[i]);
     list.splice(0, list.length, ...new Set(list));
-    const bad = list.find((a) => !isEvmAddress(a));
-    if (bad) throw new UpstreamError(`"${bad.slice(0, 20)}" isn't a 0x… wallet address (Ethereum, Base, Arbitrum, Optimism, Polygon, Robinhood Chain, Hyperliquid or BNB Chain).`, 400);
+    const bad = list.find((a) => !isWalletAddress(a));
+    if (bad) throw new UpstreamError(`"${bad.slice(0, 20)}" isn't a wallet address. Paste a 0x… address, an ENS name or a Solana address.`, 400);
   }
   const addresses = demo ? [DEMO_ADDRESS] : list;
   const address = addresses[0];
@@ -211,6 +215,10 @@ export async function buildStatement(input, { from: fromStr, to: toStr, now = Da
   const topFlows = s._flows.slice(0, 12);
   if (!labels) {
     labels = await fetchLabels([...s.topSenders, ...s.topRecipients, ...topCalls, ...topFlows].filter((x) => x.address !== ZERO && x.address.startsWith("0x")).map((x) => ({ chain: x.chain, address: x.address })));
+  }
+  // Solana apps come pre-named from Helius ("sol:JUPITER" → Jupiter).
+  for (const x of [...s.topSenders, ...s.topRecipients, ...topCalls, ...topFlows, ...callCounts.values(), ...s._flows]) {
+    if (x.address?.startsWith("sol:") && !labels[x.address]) labels[x.address] = { name: x.address === "sol:UNKNOWN" ? "Solana program" : appName(x.address), contract: true };
   }
   const protocolOf = (a) => (a === HL_BRIDGE ? "Hyperliquid" : protocolForContract(labels[a]));
   // Friendly names: "Uniswap · UniversalRouter", or just "Aave" when the contract is a generic proxy.

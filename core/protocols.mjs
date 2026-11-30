@@ -34,6 +34,13 @@ const TOKEN_RULES = [
   [/\bsilo\b/i, "Silo"],
   [/\bseamless\b/i, "Seamless"],
   [/extra ?finance/i, "Extra Finance"],
+  // Solana liquid staking and receipts
+  [/^msol$|marinade/i, "Marinade"],
+  [/^jitosol$/i, "Jito"],
+  [/^jupsol$/i, "Jupiter"],
+  [/^bsol$|blazestake/i, "BlazeStake"],
+  [/^inf$|sanctum/i, "Sanctum"],
+  [/^k[A-Z]|kamino/, "Kamino"],
 ];
 
 // Contract names (verified name, proxy implementation, explorer tags) of apps people use.
@@ -79,6 +86,26 @@ const CONTRACT_RULES = [
   [/ether\.?fi|liquiditypool.*eeth/i, "ether.fi"],
   [/rocket/i, "Rocket Pool"],
   [/weth9|wrapped ether/i, "WETH"],
+  // Solana apps (names come from Helius's transaction "source")
+  [/jupiter/i, "Jupiter"],
+  [/raydium/i, "Raydium"],
+  [/\borca\b/i, "Orca"],
+  [/meteora/i, "Meteora"],
+  [/pump\.?fun/i, "Pump.fun"],
+  [/pumpswap/i, "PumpSwap"],
+  [/moonshot/i, "Moonshot"],
+  [/tensor/i, "Tensor"],
+  [/marinade/i, "Marinade"],
+  [/\bjito\b/i, "Jito"],
+  [/kamino/i, "Kamino"],
+  [/\bdrift\b/i, "Drift"],
+  [/marginfi/i, "marginfi"],
+  [/sanctum/i, "Sanctum"],
+  [/wormhole/i, "Wormhole"],
+  [/debridge/i, "deBridge"],
+  [/\bmayan\b/i, "Mayan"],
+  [/okx dex/i, "OKX DEX"],
+  [/letsbonk|bonkswap/i, "LetsBonk"],
   // Telegram / trading bots
   [/banana ?gun|bananagun/i, "Banana Gun"],
   [/maestro/i, "Maestro"],

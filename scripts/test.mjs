@@ -180,7 +180,7 @@ test("live statement: totals, gas, spam and date range are right", async () => {
 });
 
 test("bad addresses are refused with a clear message", async () => {
-  await assert.rejects(buildStatement("hello"), /isn.t a 0x/);
+  await assert.rejects(buildStatement("hello"), /isn.t a wallet address/);
   await assert.rejects(buildStatement(ME, { from: "2026-05-01", to: "2026-01-01" }), /start date is after/);
 });
 
@@ -295,7 +295,7 @@ test("combined wallets: own transfers aren't money in/out, shared txs count once
     assert.equal(s.wallets.find((w) => w.address === ME2).inUsd, 2000);
     assert.match(s.displayName, /\+1 wallet$/);
     assert.equal(readShare(s.share).n, 2);
-    await assert.rejects(buildStatement(`${ME}, nope`), /isn't a 0x/);
+    await assert.rejects(buildStatement(`${ME}, nope`), /isn't a wallet address/);
     const viaEns = await buildStatement(`tester.eth, ${ME2}`, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
     assert.equal(viaEns.address, ME, "ENS name resolved to its address");
     await assert.rejects(buildStatement("nobody-here.eth"), /Couldn't find the wallet/);
@@ -498,5 +498,70 @@ test("ownership: a self-send of the exact amount after the challenge proves the 
     await assert.rejects(checkChallenge(`${ch.token}x`), /expired/);
   } finally {
     globalThis.fetch = real;
+  }
+});
+
+test("Solana: swaps, transfers, memecoins, holdings and the ownership check (Helius faked)", async () => {
+  const W = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", FRIEND = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+  const MEME = "WifHat1111111111111111111111111111111111111";
+  const T = Date.UTC(2026, 6, 1) / 1000;
+  const txs = [
+    { signature: "S4", timestamp: T + 300, feePayer: W, fee: 5000, source: "RAYDIUM", type: "SWAP",
+      accountData: [{ account: W, nativeBalanceChange: 3e9 - 5000, tokenBalanceChanges: [] }, { account: "ATA1", nativeBalanceChange: 0, tokenBalanceChanges: [{ userAccount: W, tokenAccount: "ATA1", mint: MEME, rawTokenAmount: { tokenAmount: "-500000000000", decimals: 6 } }] }],
+      nativeTransfers: [{ fromUserAccount: "POOL2", toUserAccount: W, amount: 3e9 }], tokenTransfers: [{ fromUserAccount: W, toUserAccount: "POOL2", mint: MEME, tokenAmount: 500000, tokenStandard: "Fungible" }] },
+    { signature: "S3", timestamp: T + 200, feePayer: W, fee: 5000, source: "JUPITER", type: "SWAP", transactionError: { InstructionError: [0, "Custom"] },
+      accountData: [{ account: W, nativeBalanceChange: -5000, tokenBalanceChanges: [] }], nativeTransfers: [], tokenTransfers: [] },
+    { signature: "S2", timestamp: T + 100, feePayer: FRIEND, fee: 5000, source: "SYSTEM_PROGRAM", type: "TRANSFER",
+      accountData: [{ account: W, nativeBalanceChange: 5e8, tokenBalanceChanges: [] }], nativeTransfers: [{ fromUserAccount: FRIEND, toUserAccount: W, amount: 5e8 }], tokenTransfers: [] },
+    { signature: "S1", timestamp: T, feePayer: W, fee: 5000, source: "PUMP_FUN", type: "SWAP",
+      accountData: [{ account: W, nativeBalanceChange: -(1e9 + 5000 + 2039280), tokenBalanceChanges: [] }, { account: "ATA1", nativeBalanceChange: 2039280, tokenBalanceChanges: [{ userAccount: W, tokenAccount: "ATA1", mint: MEME, rawTokenAmount: { tokenAmount: "1000000000000", decimals: 6 } }] }],
+      nativeTransfers: [{ fromUserAccount: W, toUserAccount: "POOL", amount: 1e9 }], tokenTransfers: [{ fromUserAccount: "POOL", toUserAccount: W, mint: MEME, tokenAmount: 1000000, tokenStandard: "Fungible" }] },
+  ];
+  let selfLamports = 0, challengeAt = 0;
+  const json = (b) => ({ ok: true, status: 200, json: async () => b });
+  const real = globalThis.fetch, oldKey = process.env.HELIUS_API_KEY;
+  process.env.HELIUS_API_KEY = "test";
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes("/v0/addresses/")) return json(u.includes(W) ? txs : []);
+    if (u.includes("helius-rpc.com/?api-key")) {
+      const { method, params } = JSON.parse(opts.body);
+      if (method === "getAssetBatch") return json({ result: params.ids.map((id) => ({ id, interface: "FungibleToken", token_info: { symbol: "WIFHAT" }, content: { metadata: { name: "Wif Hat" } } })) });
+      if (method === "getAssetsByOwner") return json({ result: { nativeBalance: { lamports: 2e9, total_price: 400 }, items: [{ interface: "FungibleToken", token_info: { symbol: "WIFHAT", balance: "500000000000", decimals: 6, price_info: { total_price: 50 } }, content: { metadata: { name: "Wif Hat" } } }, { interface: "FungibleToken", token_info: { symbol: "FREE", balance: "1", decimals: 0, price_info: { total_price: 9999 } }, content: { metadata: { name: "Visit claim-rewards.xyz" } } }] } });
+      if (method === "getSignaturesForAddress") return json({ result: [{ signature: "P1", blockTime: challengeAt + 30, err: null }] });
+      if (method === "getTransaction") return json({ result: { meta: { err: null, innerInstructions: [] }, transaction: { message: { instructions: [{ program: "system", parsed: { type: "transfer", info: { source: W, destination: W, lamports: selfLamports } } }] } } } });
+    }
+    if (u.includes("coins.llama.fi/prices/current")) return json({ coins: { "coingecko:solana": { price: 200, confidence: 0.99 } } });
+    if (u.includes("coins.llama.fi/batchHistorical")) return json({ coins: { "coingecko:solana": { prices: [{ timestamp: T, price: 200 }] } } });
+    return json({});
+  };
+  try {
+    const s = await buildStatement(W, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    assert.equal(s.address, W, "Solana addresses keep their case");
+    // In: 0.5 SOL from a friend ($100) + 3 SOL from the sale ($600) + the memecoin bought ($200, valued from the 1 SOL paid).
+    assert.equal(s.inUsd, 900);
+    // Out: 1 SOL paid ($200; token-account rent isn't spending) + the memecoins sold ($600, valued from the SOL received).
+    assert.equal(s.outUsd, 800);
+    assert.equal(s.txCount, 3, "three transactions paid by the wallet, incl. the failed one");
+    assert.equal(s.memecoins.best.symbol, "WIFHAT");
+    assert.equal(s.memecoins.netUsd, 400);
+    assert.deepEqual(s.protocols.map((p) => p.name).sort(), ["Jupiter", "Pump.fun", "Raydium"]);
+    assert.equal(s.topSenders.find((x) => x.address === FRIEND)?.usd, 100);
+    assert.equal(s.holdingsUsd, 450, "SOL + priced token; the scam token is left out");
+    assert.equal(s.topChain.name, "Solana");
+
+    const ch = startChallenge(W, "solana");
+    assert.ok(ch.link.startsWith(`solana:${W}?amount=${ch.amount}`), "the pre-filled send goes to the wallet itself");
+    assert.throws(() => startChallenge(W, "base"), /Solana wallets prove on Solana/);
+    challengeAt = readShare(ch.token).at;
+    selfLamports = Number(ch.wei) + 10; // wrong amount
+    assert.equal((await checkChallenge(ch.token)).ok, false);
+    selfLamports = Number(ch.wei);
+    const r = await checkChallenge(ch.token);
+    assert.equal(r.ok, true);
+    assert.equal(readShare(r.proof).a, W);
+  } finally {
+    globalThis.fetch = real;
+    if (oldKey === undefined) delete process.env.HELIUS_API_KEY; else process.env.HELIUS_API_KEY = oldKey;
   }
 });

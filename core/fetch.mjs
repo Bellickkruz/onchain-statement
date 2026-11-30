@@ -4,6 +4,7 @@
 import { CHAINS, SPAM_WORDS, sourceOf } from "./chains.mjs";
 import { protocolForToken } from "./protocols.mjs";
 import { getJson, pool, UpstreamError } from "./http.mjs";
+import { fetchChainSolana, fetchHoldingsSolana, recentSentSolana } from "./solana.mjs";
 
 const PAGE = 1000;
 const MAX_PAGES = 8; // up to 8,000 rows per list per chain; more than that is flagged as partial
@@ -81,6 +82,7 @@ async function firstSeen(chain, address) {
 // Every value movement touching the wallet on one chain, normalised.
 // moves: value in/out · gas: fees paid · calls: transactions sent (who the wallet talked to)
 export async function fetchChain(chain, address, range) {
+  if (CHAINS[chain].svm) return fetchChainSolana(address, range);
   if (sourceOf(CHAINS[chain]) === "ankr") return fetchChainAnkr(chain, address, range);
   const { from, to, deadline } = range;
   const me = address.toLowerCase();
@@ -239,6 +241,7 @@ async function fetchChainAnkr(chain, address, { from, to, deadline }) {
 // ---------- Holdings ----------
 // What the wallet holds right now on one chain: priced tokens, plus protocol positions even when unpriced.
 export async function fetchHoldings(chain, address) {
+  if (CHAINS[chain].svm) return fetchHoldingsSolana(address);
   const c = CHAINS[chain];
   if (sourceOf(c) === "ankr") {
     const r = await ankr("ankr_getAccountBalance", { blockchain: [c.ankr], walletAddress: address, onlyWhitelisted: true });
@@ -431,7 +434,8 @@ export async function fetchNftGallery(chain, address) {
 
 // ---------- Ownership check ----------
 // The latest plain transactions a wallet sent, newest first: { hash, from, to, value (wei, BigInt), ts }.
-export async function recentSent(chain, address) {
+export async function recentSent(chain, address, since = 0) {
+  if (CHAINS[chain].svm) return recentSentSolana(address, since);
   const me = address.toLowerCase();
   if (sourceOf(CHAINS[chain]) === "ankr") {
     const r = await ankr("ankr_getTransactionsByAddress", { blockchain: CHAINS[chain].ankr, address: [me], pageSize: 25, descOrder: true });
