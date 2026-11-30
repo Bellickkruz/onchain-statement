@@ -149,6 +149,8 @@ export async function buildStatement(input, { from: fromStr, to: toStr, now = Da
   const address = addresses[0];
   const set = new Set(addresses);
   const range = parseRange(fromStr, toStr, now);
+  // Stop fetching older history pages after 35s so very busy wallets still get a (partial) statement.
+  if (!demo) range.deadline = Date.now() + 35_000;
 
   let chains, holdings, ens, priceAt, labels = null, trading = null, wallets, nftHeld = [], gallery = [];
   const errors = [];

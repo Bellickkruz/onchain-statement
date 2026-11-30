@@ -5,7 +5,7 @@
   "outputDirectory": "public",
   "functions": {
     "api/statement.js": {
-      "maxDuration": 60
+      "maxDuration": 120
     },
     "api/card.js": {
       "includeFiles": "public/fonts/**"

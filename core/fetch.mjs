@@ -49,7 +49,9 @@ export function bsRest(chain, path) {
 }
 
 // Newest first, stopping once rows are older than `from`.
-async function listAll(chain, action, address, from) {
+// `deadline` (ms timestamp) stops paging early on huge wallets so the server answers in time;
+// the chain is then flagged as partial.
+async function listAll(chain, action, address, from, deadline = Infinity) {
   const base = `${accountUrl(chain, action, address)}&sort=desc&offset=${PAGE}`;
   const rows = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
@@ -61,6 +63,7 @@ async function listAll(chain, action, address, from) {
     rows.push(...batch);
     if (batch.length < PAGE) return { rows, partial: false };
     if (Number(batch[batch.length - 1].timeStamp) < from) return { rows, partial: false };
+    if (Date.now() > deadline) break;
   }
   return { rows, partial: true };
 }
@@ -79,16 +82,16 @@ async function firstSeen(chain, address) {
 // moves: value in/out · gas: fees paid · calls: transactions sent (who the wallet talked to)
 export async function fetchChain(chain, address, range) {
   if (CHAINS[chain].source === "ankr") return fetchChainAnkr(chain, address, range);
-  const { from, to } = range;
+  const { from, to, deadline } = range;
   const me = address.toLowerCase();
   const c = CHAINS[chain];
   const none = () => ({ rows: [], partial: false });
   const [txs, internals, tokens, nft721, nft1155, since] = await Promise.all([
-    listAll(chain, "txlist", me, from),
-    listAll(chain, "txlistinternal", me, from).catch(none),
-    listAll(chain, "tokentx", me, from),
-    listAll(chain, "tokennfttx", me, from).catch(none),
-    listAll(chain, "token1155tx", me, from).catch(none),
+    listAll(chain, "txlist", me, from, deadline),
+    listAll(chain, "txlistinternal", me, from, deadline).catch(none),
+    listAll(chain, "tokentx", me, from, deadline),
+    listAll(chain, "tokennfttx", me, from, deadline).catch(none),
+    listAll(chain, "token1155tx", me, from, deadline).catch(none),
     firstSeen(chain, me),
   ]);
   const inRange = (r) => {
