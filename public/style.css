@@ -351,7 +351,7 @@ body.calm .tilt { transform: none !important; }
 @media print { .top-fish, .see-board, .rank-tease { display: none !important; } }
 
 /* Wallet ownership check (self-send) */
-.verify { margin-top: 14px; background: #ffffff10; border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
+.verify { margin-top: 14px; background: #160f3ced; backdrop-filter: blur(8px); border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
 .verify .small { font-size: 13px; }
 .v-who { font-weight: 600; margin: 8px 0; word-break: break-all; }
 .v-chain { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
