@@ -66,9 +66,11 @@ Type `demo` in the box (or click "Try the demo wallet") to see a made-up wallet.
 
 On your Mac, put the same keys in a `.env` file in this folder (`ANKR_API_KEY=...`, one per line). The leaderboard then saves to `.data/store.json`.
 
-### Leaderboard rules (for now)
+### Leaderboard rules
 
-- Anyone who shares or taps **Join** puts that wallet on the Biggest Fish board. The numbers come from a signed statement, so they can't be faked. Proving wallet ownership isn't switched on yet.
+- To join the Biggest Fish board you prove you own every wallet in the statement, without connecting it: send an exact tiny amount (e.g. `0.00004217 ETH`) from the wallet **to itself** on Base, Arbitrum, Optimism, Polygon, BNB Chain, Robinhood Chain or Ethereum. Only the owner can send from a wallet. The amount comes back to you; you pay only gas. The proof is kept in your browser, so each wallet is proven once.
+- The volume comes from a signed statement, so it can't be faked.
+- One person, one entry: each wallet sits in only one entry. Adding wallets later replaces your old entry; checking one wallet alone never shrinks a bigger combined entry.
 - Only full-year statements for the current year can join. The demo wallet can't.
 - A referral counts when a new wallet (at least $100 volume and 3 transactions) checks its statement through someone's link. Each wallet counts once, each visitor once per referrer, and one network at most 15 times a day.
 

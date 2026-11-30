@@ -1,6 +1,7 @@
 // Referrals and the leaderboard, on top of the store.
 import { isEvmAddress } from "./chains.mjs";
 import { readShare } from "./share.mjs";
+import { provesOwner } from "./verify.mjs";
 import * as store from "./store.mjs";
 
 const year = () => new Date().getUTCFullYear();
@@ -33,7 +34,8 @@ export async function referralCount(address) {
 }
 
 // Joining uses the signed share token, so nobody can post a fake volume.
-export async function joinBoard(token) {
+// `proofs`: { [address]: ownership proof }, one for every wallet in the statement.
+export async function joinBoard(token, proofs = {}) {
   const card = readShare(token);
   if (!card || !isEvmAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
   if (card.p !== String(year())) throw Object.assign(new Error(`Only full-year ${year()} statements can join the leaderboard. Reset the dates to this year and try again.`), { status: 400 });
@@ -44,6 +46,8 @@ export async function joinBoard(token) {
   const y = year(), board = `lb:vol:${y}`;
   const me = card.w.toLowerCase();
   const ws = [...new Set([me, ...(Array.isArray(card.ws) ? card.ws : [])].map((a) => String(a).toLowerCase()))].filter(isEvmAddress).slice(0, 5);
+  const unproven = ws.filter((a) => !provesOwner(proofs?.[a], a));
+  if (unproven.length) throw Object.assign(new Error("Prove you own your wallet to join the leaderboard."), { status: 403, unproven });
   const owners = await store.getMany(ws.map((a) => `own:${y}:${a}`));
   const entries = [];
   for (const k of new Set([me, ...owners.filter(Boolean)])) if ((await store.zscore(board, k)) != null) entries.push(k);

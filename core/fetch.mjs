@@ -428,3 +428,17 @@ export async function fetchNftGallery(chain, address) {
   }
   return out;
 }
+
+// ---------- Ownership check ----------
+// The latest plain transactions a wallet sent, newest first: { hash, from, to, value (wei, BigInt), ts }.
+export async function recentSent(chain, address) {
+  const me = address.toLowerCase();
+  if (sourceOf(CHAINS[chain]) === "ankr") {
+    const r = await ankr("ankr_getTransactionsByAddress", { blockchain: CHAINS[chain].ankr, address: [me], pageSize: 25, descOrder: true });
+    return (r?.transactions ?? []).map((t) => ({ hash: t.hash, from: String(t.from ?? "").toLowerCase(), to: String(t.to ?? "").toLowerCase(), value: big(t.value), ts: num(t.timestamp), ok: t.status == null || num(t.status) === 1 }));
+  }
+  const body = await getJson(`${accountUrl(chain, "txlist", me)}&sort=desc&page=1&offset=25`, { timeoutMs: 12000 });
+  const rows = Array.isArray(body?.result) ? body.result : [];
+  return rows.map((t) => ({ hash: t.hash, from: String(t.from ?? "").toLowerCase(), to: String(t.to ?? "").toLowerCase(), value: big(t.value), ts: Number(t.timeStamp), ok: t.isError !== "1" && t.txreceipt_status !== "0" }));
+}
+

@@ -60,6 +60,20 @@
           <p class="rank-tease" id="rank-tease" hidden></p>
           <button id="join" class="btn btn-lime" type="button">🐋 Join the Biggest Fish board</button>
           <p id="join-msg" class="muted" role="status"></p>
+          <div class="verify" id="verify" hidden>
+            <p class="kicker">Prove it's your wallet</p>
+            <p class="muted small">No wallet connection, nothing to sign. Send a tiny amount from your wallet <b>to itself</b>. Only the owner can do that, and you keep the money (you only pay gas, usually under a cent).</p>
+            <p class="v-who" id="v-who"></p>
+            <label class="v-chain">Chain <select id="v-chain"></select></label>
+            <ol class="v-steps">
+              <li>Open the wallet above, on <b id="v-chain-name"></b>.</li>
+              <li>Send exactly <code id="v-amount"></code> <button class="mini" id="v-copy-amt" type="button">Copy</button></li>
+              <li>to your own address <code id="v-addr"></code> <button class="mini" id="v-copy-addr" type="button">Copy</button></li>
+              <li>Then tap the button below. It can take a minute to show up.</li>
+            </ol>
+            <button class="btn btn-lime" id="v-check" type="button">I've sent it</button>
+            <p class="muted" id="v-msg" role="status"></p>
+          </div>
           <a class="see-board" href="#leaderboard">See the leaderboard ↓</a>
         </div>
         <div class="ref-box" id="ref-box">

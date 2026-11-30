@@ -18,6 +18,7 @@ import share from "./api/share.js";
 import board from "./api/leaderboard.js";
 import joinApi from "./api/join.js";
 import coins from "./api/coins.js";
+import verifyApi from "./api/verify.js";
 
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ttf": "font/ttf", ".txt": "text/plain", ".webp": "image/webp", ".jpg": "image/jpeg" };
@@ -31,6 +32,7 @@ export function startServer(port = Number(process.env.PORT ?? 3000)) {
       if (url.pathname === "/api/leaderboard") return await board(req, res);
       if (url.pathname === "/api/join") return await joinApi(req, res);
       if (url.pathname === "/api/coins") return await coins(req, res);
+      if (url.pathname === "/api/verify") return await verifyApi(req, res);
       if (url.pathname.startsWith("/s/") || url.pathname === "/api/share") return share(req, res);
       const rel = url.pathname === "/" ? "index.html" : normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
       const file = join(PUBLIC, rel);

@@ -9,6 +9,9 @@ import { buildStatement, compute } from "../core/statement.mjs";
 import { cardPng, money } from "../core/card.mjs";
 import { recordReferral, joinBoard, leaderboard, referralCount } from "../core/board.mjs";
 import { protocolForToken, protocolForContract } from "../core/protocols.mjs";
+import { startChallenge, checkChallenge } from "../core/verify.mjs";
+// A valid ownership proof, as /api/verify hands out after a matching self-send.
+const own = (...as) => Object.fromEntries(as.map((a) => [a, signShare({ k: "owner", a, at: Math.floor(Date.now() / 1000) })]));
 import { trendingCoins, TRENDING_2026 } from "../core/trending.mjs";
 
 const ME = "0x1111111111111111111111111111111111111111";
@@ -266,8 +269,9 @@ test("leaderboard: join with a signed statement, ranked by volume", async () => 
   const y = String(new Date().getUTCFullYear());
   const a = signShare({ w: "0x00000000000000000000000000000000000000b1", a: "small.eth", t: "crab", v: 4000, x: 10, c: "Base", g: 1, b: [], p: y });
   const b = signShare({ w: "0x00000000000000000000000000000000000000b2", a: "big.eth", t: "whale", v: 2_000_000, x: 900, c: "Ethereum", g: 1, b: [], p: y });
-  await joinBoard(a);
-  const r = await joinBoard(b);
+  await assert.rejects(joinBoard(a), /Prove you own/);
+  await joinBoard(a, own("0x00000000000000000000000000000000000000b1"));
+  const r = await joinBoard(b, own("0x00000000000000000000000000000000000000b2"));
   assert.equal(r.rank, 1);
   const lb = await leaderboard();
   assert.deepEqual(lb.volume.slice(0, 2).map((x) => x.name), ["big.eth", "small.eth"]);
@@ -454,17 +458,43 @@ test("leaderboard: adding wallets later replaces your entry, never double-counts
   const y = String(new Date().getUTCFullYear());
   const A = "0x00000000000000000000000000000000000000c1", B = "0x00000000000000000000000000000000000000c2";
   const mine = async () => (await leaderboard(100)).volume.filter((x) => [A, B].includes(x.address));
-  await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 5000, x: 5, c: "Base", p: y }));
+  await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 5000, x: 5, c: "Base", p: y }), own(A));
   assert.equal((await mine()).length, 1);
   // Later: B first, then A. Still one entry, now with the combined volume.
-  await joinBoard(signShare({ w: B, a: "combo", t: "dolphin", v: 90_000, x: 50, c: "Base", p: y, n: 2, ws: [B, A] }));
+  const combo = signShare({ w: B, a: "combo", t: "dolphin", v: 90_000, x: 50, c: "Base", p: y, n: 2, ws: [B, A] });
+  await assert.rejects(joinBoard(combo, own(B)), /Prove you own/, "every wallet in a combined statement needs a proof");
+  await joinBoard(combo, own(A, B));
   let rows = await mine();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].volumeUsd, 90_000);
   // Checking A alone again doesn't replace the bigger combined entry.
-  const r = await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 6000, x: 6, c: "Base", p: y }));
+  const r = await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 6000, x: 6, c: "Base", p: y }), own(A));
   assert.equal(r.combined, true);
   rows = await mine();
   assert.equal(rows.length, 1);
   assert.equal(rows[0].volumeUsd, 90_000);
+});
+
+test("ownership: a self-send of the exact amount after the challenge proves the wallet", async () => {
+  const W = "0x00000000000000000000000000000000000000d1";
+  const ch = startChallenge(W, "arbitrum");
+  assert.match(ch.amount, /^0\.0000\d{4}$/);
+  const wei = (BigInt(ch.amount.slice(6)) * 10n ** 10n).toString();
+  const now = Math.floor(Date.now() / 1000);
+  let txs = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => ({ status: "1", message: "OK", result: txs }) });
+  try {
+    txs = [{ hash: "0xold", from: W, to: W, value: wei, timeStamp: String(now - 7200), isError: "0" }]; // before the challenge
+    assert.equal((await checkChallenge(ch.token)).ok, false);
+    txs = [{ hash: "0xother", from: W, to: "0x00000000000000000000000000000000000000ee", value: wei, timeStamp: String(now), isError: "0" }]; // not to itself
+    assert.equal((await checkChallenge(ch.token)).ok, false);
+    txs = [{ hash: "0xgood", from: W, to: W, value: wei, timeStamp: String(now), isError: "0" }];
+    const r = await checkChallenge(ch.token);
+    assert.equal(r.ok, true);
+    assert.equal(readShare(r.proof).a, W);
+    await assert.rejects(checkChallenge(`${ch.token}x`), /expired/);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

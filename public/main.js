@@ -117,15 +117,104 @@ $("demo").addEventListener("click", (e) => {
 });
 $("print").addEventListener("click", () => window.print());
 
+// Ownership proofs, kept in this browser so people only prove a wallet once.
+const proofs = (() => {
+  try { return JSON.parse(localStorage.getItem("os-proofs") || "{}"); } catch { return {}; }
+})();
+const saveProof = (a, p) => {
+  proofs[a] = p;
+  try { localStorage.setItem("os-proofs", JSON.stringify(proofs)); } catch { /* private mode: kept for this visit */ }
+};
+const PROOF_CHAINS = [["base", "Base"], ["arbitrum", "Arbitrum"], ["optimism", "Optimism"], ["polygon", "Polygon"], ["bnb", "BNB Chain"], ["robinhood", "Robinhood Chain"], ["ethereum", "Ethereum (higher gas)"]];
+$("v-chain").replaceChildren(...PROOF_CHAINS.map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
+let challenge = null, verifyQueue = [], polling = null;
+
+const copyBtn = (btn, text) => {
+  btn.onclick = async () => {
+    await navigator.clipboard.writeText(text).catch(() => {});
+    btn.textContent = "Copied!";
+    setTimeout(() => (btn.textContent = "Copy"), 1500);
+  };
+};
+async function newChallenge() {
+  const address = verifyQueue[0];
+  if (!address) return;
+  clearInterval(polling);
+  $("v-msg").textContent = "";
+  $("v-who").textContent = `${verifyQueue.length > 1 ? `Wallet 1 of ${verifyQueue.length}: ` : "Wallet: "}${address}`;
+  $("v-amount").textContent = "…";
+  try {
+    const res = await fetch("/api/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, chain: $("v-chain").value }) });
+    const c = await res.json();
+    if (!res.ok) throw new Error(c.error);
+    challenge = c;
+    $("v-chain-name").textContent = c.chainName;
+    $("v-amount").textContent = `${c.amount} ${c.symbol}`;
+    $("v-addr").textContent = c.address;
+    copyBtn($("v-copy-amt"), c.amount);
+    copyBtn($("v-copy-addr"), c.address);
+  } catch (e) {
+    $("v-msg").textContent = e.message || "Couldn't start the check. Try again.";
+  }
+}
+function startVerify(addresses) {
+  verifyQueue = addresses;
+  $("verify").hidden = false;
+  $("join-msg").textContent = "";
+  newChallenge();
+  $("verify").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+$("v-chain").addEventListener("change", newChallenge);
+$("v-check").addEventListener("click", () => {
+  if (!challenge) return;
+  clearInterval(polling);
+  let tries = 0;
+  const check = async () => {
+    tries++;
+    $("v-msg").textContent = tries === 1 ? "Looking for your transaction…" : `Still looking… (${tries})`;
+    try {
+      const res = await fetch("/api/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: challenge.token }) });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error);
+      if (!r.ok) {
+        if (tries >= 12) { clearInterval(polling); $("v-msg").textContent = "Not found yet. Check you sent the exact amount to the same address on the chain shown, then tap again."; }
+        return;
+      }
+      clearInterval(polling);
+      saveProof(r.address, r.proof);
+      verifyQueue.shift();
+      if (verifyQueue.length) { $("v-msg").textContent = "✓ Proven. Now the next wallet."; newChallenge(); return; }
+      $("verify").hidden = true;
+      join(false);
+    } catch (e) {
+      clearInterval(polling);
+      $("v-msg").textContent = e.message || "Couldn't check right now.";
+    }
+  };
+  check();
+  polling = setInterval(check, 10000);
+});
+
 async function join(silent = false) {
   if (!current) return;
   if (current.source === "demo") {
     if (!silent) $("join-msg").textContent = "The demo wallet can't join. Paste a real wallet.";
     return;
   }
+  const wallets = current.addresses ?? [current.address];
+  const missing = wallets.filter((a) => !proofs[a]);
+  if (missing.length) {
+    if (!silent) startVerify(missing);
+    return;
+  }
   try {
-    const res = await fetch("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ share: current.share }) });
+    const res = await fetch("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ share: current.share, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])) }) });
     const data = await res.json();
+    if (res.status === 403 && data.unproven?.length) {
+      data.unproven.forEach((a) => delete proofs[a]);
+      if (!silent) startVerify(data.unproven);
+      return;
+    }
     if (!res.ok) throw new Error(data.error);
     $("join-msg").textContent = data.combined
       ? `This wallet already counts in your combined entry${data.rank ? `, #${data.rank} on the board` : ""}.`
@@ -188,6 +277,8 @@ function render(s) {
   };
   $("join").textContent = "🐋 Join the Biggest Fish board";
   $("join-msg").textContent = "";
+  $("verify").hidden = true;
+  clearInterval(polling);
   rankTease();
   $("ref-box").hidden = !live;
   $("ref-link").value = `${location.origin}/?ref=${s.address}`;

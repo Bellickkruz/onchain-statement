@@ -349,3 +349,14 @@ body.calm .tilt { transform: none !important; }
 .rank-tease b { color: var(--lime); font-family: "Archivo Black", sans-serif; font-weight: 400; font-size: 22px; }
 .see-board { display: inline-block; margin-top: 6px; font-size: 14px; color: var(--lime); }
 @media print { .top-fish, .see-board, .rank-tease { display: none !important; } }
+
+/* Wallet ownership check (self-send) */
+.verify { margin-top: 14px; background: #ffffff10; border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
+.verify .small { font-size: 13px; }
+.v-who { font-weight: 600; margin: 8px 0; word-break: break-all; }
+.v-chain { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.v-chain select { font: inherit; border-radius: 8px; padding: 6px 8px; border: 0; color: var(--ink); }
+.v-steps { margin: 10px 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.7; }
+.v-steps code { font-family: var(--mono); background: #00000030; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+.mini { padding: 3px 10px; font-size: 12px; border-radius: 999px; background: #ffffff22; color: inherit; margin-left: 4px; }
+@media print { .verify { display: none !important; } }
