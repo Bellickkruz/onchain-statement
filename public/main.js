@@ -186,6 +186,7 @@ function render(s) {
   };
   $("join").textContent = "🐋 Join the Biggest Fish board";
   $("join-msg").textContent = "";
+  rankTease();
   $("ref-box").hidden = !live;
   $("ref-link").value = `${location.origin}/?ref=${s.address}`;
   $("ref-copy").onclick = async () => {
@@ -456,11 +457,32 @@ function render(s) {
 }
 
 // Leaderboard
+let board = null;
+// "You'd be #N": where this statement would land on the Biggest Fish board.
+function rankTease() {
+  const t = $("rank-tease");
+  if (!current || current.source === "demo" || !board) { t.hidden = true; return; }
+  const me = current.address?.toLowerCase();
+  const others = board.volume.filter((x) => String(x.address ?? "").toLowerCase() !== me);
+  const rank = others.filter((x) => x.volumeUsd > current.tierVolumeUsd).length + 1;
+  t.replaceChildren();
+  if (rank === 1) t.append("You'd be ", el("b", null, "#1"), " on the Biggest Fish board 👑");
+  else t.append("You'd be ", el("b", null, `#${rank}`), ` of ${others.length + 1} on the Biggest Fish board`);
+  t.hidden = false;
+}
 async function loadBoard() {
   try {
     const res = await fetch("/api/leaderboard");
     const b = await res.json();
     if (!res.ok) throw new Error(b.error);
+    board = b;
+    rankTease();
+    // Home-screen strip: the top 3, so people see the board before they scroll.
+    const top = b.volume.slice(0, 3);
+    $("tf-rows").replaceChildren(...(top.length
+      ? top.map((x) => { const sp = el("span"); sp.append(el("b", null, `#${x.rank}`), `${EMOJI[x.tier] ?? ""} ${x.name} · ${usd(x.volumeUsd, true)}`); return sp; })
+      : [el("span", null, "No one yet. Be the first big fish.")]));
+    $("top-fish").hidden = false;
     const row = (rank, name, sub, value) => {
       const li = el("li");
       const nm = el("span", "nm", name);

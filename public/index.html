@@ -28,6 +28,11 @@
       <button type="submit" id="go">Get statement</button>
     </form>
     <p class="try">No wallet handy? <a href="#" id="demo">Try the demo wallet</a></p>
+    <a class="top-fish" id="top-fish" href="#leaderboard" hidden>
+      <span class="tf-label">🏆 Biggest Fish 2026</span>
+      <span class="tf-rows" id="tf-rows"></span>
+      <span class="tf-cta">Where do you rank? →</span>
+    </a>
     <p class="error" id="error" role="alert" hidden></p>
   </section>
 
@@ -52,8 +57,10 @@
         </div>
         <div id="badges" class="badges"></div>
         <div class="join-box">
+          <p class="rank-tease" id="rank-tease" hidden></p>
           <button id="join" class="btn btn-lime" type="button">🐋 Join the Biggest Fish board</button>
           <p id="join-msg" class="muted" role="status"></p>
+          <a class="see-board" href="#leaderboard">See the leaderboard ↓</a>
         </div>
         <div class="ref-box" id="ref-box">
           <p class="kicker">Your referral link</p>
