@@ -13,10 +13,25 @@ function visitor(req) {
   return { id: h(`${ip}|${ua}`), net: h(ip) };
 }
 
+// Statements are cached for 10 minutes so repeat views and shares don't re-hit the explorers.
+const cache = new Map();
+const TTL = 10 * 60 * 1000;
+async function cachedStatement(address, opts) {
+  const key = `${String(address).toLowerCase()}|${opts.from ?? ""}|${opts.to ?? ""}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < TTL) return structuredClone(hit.s);
+  const s = await buildStatement(address, opts);
+  if (!s.errors?.length) {
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    cache.set(key, { at: Date.now(), s: structuredClone(s) });
+  }
+  return s;
+}
+
 export default async function handler(req, res) {
   const q = query(req);
   try {
-    const s = await buildStatement(q.get("address"), { from: q.get("from") || undefined, to: q.get("to") || undefined });
+    const s = await cachedStatement(q.get("address"), { from: q.get("from") || undefined, to: q.get("to") || undefined });
     try {
       if (q.get("ref")) s.referred = await recordReferral(s, q.get("ref"), visitor(req));
       s.referrals = s.source === "live" ? await referralCount(s.address) : 0;

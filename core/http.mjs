@@ -5,15 +5,35 @@ export class UpstreamError extends Error {
   }
 }
 
-export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Blockscout's free plan allows 5 requests a second. Space our calls out so we stay under it.
+const gates = new Map();
+async function pace(host) {
+  if (!/(^|\.)blockscout\.com$/.test(host) || host.startsWith("bens.")) return;
+  const now = Date.now();
+  const slot = Math.max(now, gates.get(host) ?? 0);
+  gates.set(host, slot + 215);
+  if (slot > now) await sleep(slot - now);
+}
+const tooMany = (res, body) => res.status === 429 || /too many requests/i.test(String(body?.message ?? body?.result ?? ""));
+
+export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}, retried = false) {
+  const host = new URL(url).host;
+  await pace(host);
   let res;
   try {
     res = await fetch(url, { headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
   } catch {
-    throw new UpstreamError(`${new URL(url).host} did not answer in time`, 0);
+    throw new UpstreamError(`${host} did not answer in time`, 0);
   }
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new UpstreamError(body?.message || body?.error || `${new URL(url).host} returned HTTP ${res.status}`, res.status);
+  // Told to slow down: wait a moment and try once more.
+  if (tooMany(res, body) && !retried) {
+    await sleep(1200);
+    return getJson(url, { timeoutMs, headers }, true);
+  }
+  if (!res.ok) throw new UpstreamError(body?.message || body?.error || `${host} returned HTTP ${res.status}`, res.status);
   return body;
 }
 

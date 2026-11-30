@@ -31,11 +31,21 @@ const big = (v) => {
 };
 const nativeAsset = (chain) => ({ id: CHAINS[chain].native.id, symbol: CHAINS[chain].native.symbol, name: CHAINS[chain].native.symbol, contract: null });
 
-// ---------- Etherscan-style APIs (Blockscout instances, Etherscan V2) ----------
+// ---------- Etherscan-style APIs (Blockscout, Etherscan V2) ----------
+// Blockscout: with BLOCKSCOUT_API_KEY we use its universal API (one host, chain picked by id);
+// without it, each chain's own explorer (fine for a few lookups, rate-limited for servers).
+const bsKey = () => process.env.BLOCKSCOUT_API_KEY;
 function accountUrl(chain, action, address) {
   const c = CHAINS[chain];
   if (c.source === "etherscan") return `https://api.etherscan.io/v2/api?chainid=${c.chainId}&apikey=${process.env.ETHERSCAN_API_KEY}&module=account&action=${action}&address=${address}`;
+  if (bsKey()) return `https://api.blockscout.com/v2/api?chain_id=${c.chainId}&apikey=${bsKey()}&module=account&action=${action}&address=${address}`;
   return `${c.blockscout}/api?module=account&action=${action}&address=${address}`;
+}
+// Blockscout REST v2, e.g. bsRest("base", `/addresses/${a}/token-balances`)
+export function bsRest(chain, path) {
+  const c = CHAINS[chain];
+  if (bsKey()) return `https://api.blockscout.com/${c.chainId}/api/v2${path}${path.includes("?") ? "&" : "?"}apikey=${bsKey()}`;
+  return `${c.blockscout}/api/v2${path}`;
 }
 
 // Newest first, stopping once rows are older than `from`.
@@ -222,10 +232,9 @@ export async function fetchHoldings(chain, address) {
     const price = p?.coins?.[c.native.id]?.price;
     return { holdings: price ? [{ chain, symbol: c.native.symbol, name: c.native.symbol, amount, usd: amount * price, protocol: null }] : [], ens: null };
   }
-  const bs = c.blockscout;
   const [addr, balances] = await Promise.all([
-    getJson(`${bs}/api/v2/addresses/${address}`, { timeoutMs: 12000 }).catch(() => null),
-    getJson(`${bs}/api/v2/addresses/${address}/token-balances`, { timeoutMs: 12000 }).catch(() => []),
+    getJson(bsRest(chain, `/addresses/${address}`), { timeoutMs: 12000 }).catch(() => null),
+    getJson(bsRest(chain, `/addresses/${address}/token-balances`), { timeoutMs: 12000 }).catch(() => []),
   ]);
   const out = [];
   const nftHeld = new Map();
@@ -268,7 +277,7 @@ export async function fetchLabels(pairs) {
   const todo = pairs.filter(({ chain, address }) => CHAINS[chain]?.blockscout && !seen.has(address) && seen.add(address));
   await pool(todo, 8, async ({ chain, address }) => {
     try {
-      const a = await getJson(`${CHAINS[chain].blockscout}/api/v2/addresses/${address}`, { timeoutMs: 8000 });
+      const a = await getJson(bsRest(chain, `/addresses/${address}`), { timeoutMs: 8000 });
       const implementations = [...(a?.implementations ?? []).map((i) => i?.name), a?.implementation_name].filter(Boolean);
       const tags = [...(a?.metadata?.tags ?? []).map((t) => t?.name), ...(a?.public_tags ?? []).map((t) => t?.display_name ?? t?.label)].filter(Boolean);
       labels[address] = { name: a?.ens_domain_name || a?.name || null, contract: !!a?.is_contract, implementations, tags };
@@ -302,11 +311,11 @@ export async function fetchPrices(moves) {
   }
   // Explorer fallback for tokens DefiLlama doesn't price.
   const flat = {};
-  const missing = ids.filter((id) => !live.has(id) && assets.get(id).contract && CHAINS[assets.get(id).chain]?.blockscout).slice(0, 25);
+  const missing = ids.filter((id) => !live.has(id) && assets.get(id).contract && CHAINS[assets.get(id).chain]?.blockscout).slice(0, 12);
   await pool(missing, 6, async (id) => {
     const a = assets.get(id);
     try {
-      const t = await getJson(`${CHAINS[a.chain].blockscout}/api/v2/tokens/${a.contract}`, { timeoutMs: 8000 });
+      const t = await getJson(bsRest(a.chain, `/tokens/${a.contract}`), { timeoutMs: 8000 });
       const p = Number(t?.exchange_rate);
       if (p > 0 && (t?.reputation == null || t.reputation === "ok")) flat[id] = p;
     } catch {
@@ -375,7 +384,7 @@ export function safeImage(url) {
 export async function fetchNftGallery(chain, address) {
   const c = CHAINS[chain];
   if (c.source !== "blockscout") return [];
-  const body = await getJson(`${c.blockscout}/api/v2/addresses/${address}/nft?type=ERC-721,ERC-1155`, { timeoutMs: 12000 }).catch(() => null);
+  const body = await getJson(bsRest(chain, `/addresses/${address}/nft?type=ERC-721,ERC-1155`), { timeoutMs: 12000 }).catch(() => null);
   const out = [];
   for (const it of body?.items ?? []) {
     const tok = it.token ?? {};

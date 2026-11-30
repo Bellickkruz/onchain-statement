@@ -1,4 +1,4 @@
-// Turns a wallet's history into a bank-style statement of account.
+// Turns a wallet's history into an account statement.
 import { chainInfo, CHAINS, disabledChains, enabledChains, isEvmAddress, isStable, SPAM_WORDS } from "./chains.mjs";
 import { fetchChain, fetchHoldings, fetchLabels, fetchNftGallery, fetchPrices, safeImage } from "./fetch.mjs";
 import { fetchHyperliquid, HL_BRIDGE } from "./hyperliquid.mjs";
@@ -205,8 +205,8 @@ export async function buildStatement(input, { from: fromStr, to: toStr, now = Da
     e.count++;
     callCounts.set(x.to, e);
   }
-  const topCalls = [...callCounts.values()].sort((a, b) => b.count - a.count).slice(0, 30);
-  const topFlows = s._flows.slice(0, 30);
+  const topCalls = [...callCounts.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+  const topFlows = s._flows.slice(0, 12);
   if (!labels) {
     labels = await fetchLabels([...s.topSenders, ...s.topRecipients, ...topCalls, ...topFlows].filter((x) => x.address !== ZERO && x.address.startsWith("0x")).map((x) => ({ chain: x.chain, address: x.address })));
   }

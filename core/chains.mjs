@@ -1,14 +1,15 @@
 // Chains covered. One 0x address works on all of them.
-//   source: "blockscout" (free, no key), "etherscan" (needs ETHERSCAN_API_KEY), "ankr" (needs ANKR_API_KEY)
+//   source: "blockscout" (Blockscout's universal API with BLOCKSCOUT_API_KEY; without a key, the per-chain
+//           explorers, which only work for light local use), "etherscan" (needs ETHERSCAN_API_KEY), "ankr" (needs ANKR_API_KEY)
 //   llama: DefiLlama price prefix for tokens; native: the gas coin's DefiLlama id.
 // Hyperliquid's trading side (HyperCore) isn't an EVM chain; it lives in hyperliquid.mjs.
 export const CHAINS = {
-  ethereum: { key: "ethereum", name: "Ethereum", source: "blockscout", blockscout: "https://eth.blockscout.com", llama: "ethereum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://etherscan.io/tx/", l2: false },
-  base: { key: "base", name: "Base", source: "blockscout", blockscout: "https://base.blockscout.com", llama: "base", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://basescan.org/tx/", l2: true },
-  arbitrum: { key: "arbitrum", name: "Arbitrum", source: "blockscout", blockscout: "https://arbitrum.blockscout.com", llama: "arbitrum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://arbiscan.io/tx/", l2: true },
-  optimism: { key: "optimism", name: "Optimism", source: "blockscout", blockscout: "https://optimism.blockscout.com", llama: "optimism", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://optimistic.etherscan.io/tx/", l2: true },
-  polygon: { key: "polygon", name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
-  robinhood: { key: "robinhood", name: "Robinhood Chain", source: "blockscout", blockscout: "https://robinhoodchain.blockscout.com", llama: "robinhood", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://robinhoodchain.blockscout.com/tx/", l2: true },
+  ethereum: { key: "ethereum", chainId: 1, name: "Ethereum", source: "blockscout", blockscout: "https://eth.blockscout.com", llama: "ethereum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://etherscan.io/tx/", l2: false },
+  base: { key: "base", chainId: 8453, name: "Base", source: "blockscout", blockscout: "https://base.blockscout.com", llama: "base", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://basescan.org/tx/", l2: true },
+  arbitrum: { key: "arbitrum", chainId: 42161, name: "Arbitrum", source: "blockscout", blockscout: "https://arbitrum.blockscout.com", llama: "arbitrum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://arbiscan.io/tx/", l2: true },
+  optimism: { key: "optimism", chainId: 10, name: "Optimism", source: "blockscout", blockscout: "https://optimism.blockscout.com", llama: "optimism", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://optimistic.etherscan.io/tx/", l2: true },
+  polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
+  robinhood: { key: "robinhood", chainId: 4663, name: "Robinhood Chain", source: "blockscout", blockscout: "https://robinhoodchain.blockscout.com", llama: "robinhood", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://robinhoodchain.blockscout.com/tx/", l2: true },
   bnb: { key: "bnb", name: "BNB Chain", source: "ankr", ankr: "bsc", llama: "bsc", native: { symbol: "BNB", id: "coingecko:binancecoin" }, explorer: "https://bscscan.com/tx/", l2: true },
   hyperevm: { key: "hyperevm", name: "HyperEVM", source: "etherscan", chainId: 999, llama: "hyperliquid", native: { symbol: "HYPE", id: "coingecko:hyperliquid" }, explorer: "https://hyperevmscan.io/tx/", l2: true },
 };

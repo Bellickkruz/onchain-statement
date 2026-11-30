@@ -1,6 +1,6 @@
 # Onchain Statement
 
-A bank-style statement of account for any EVM wallet. Paste an address and get:
+An account statement for any EVM wallet. Paste an address and get:
 
 - Money in, money out, net flow, total volume, gas paid, current balance
 - Who sent you the most, who you sent the most to (with ENS and app names)
@@ -27,7 +27,7 @@ Read-only: it never connects to a wallet.
 
 | Chain | Data source | Key needed |
 | --- | --- | --- |
-| Ethereum, Base, Arbitrum, Optimism, Polygon, Robinhood Chain | Blockscout | No |
+| Ethereum, Base, Arbitrum, Optimism, Polygon, Robinhood Chain | Blockscout | Yes on a server (free at dev.blockscout.com, `BLOCKSCOUT_API_KEY`) |
 | Hyperliquid (trading, deposits, balances) | Hyperliquid public API | No |
 | BNB Chain | Ankr Advanced API | `ANKR_API_KEY` (free at ankr.com/rpc) |
 | HyperEVM | Etherscan V2 | `ETHERSCAN_API_KEY` (free at etherscan.io) |
@@ -76,7 +76,7 @@ The card preview only appears on X once the site is public. On localhost the Sha
 
 ## How the numbers are worked out
 
-- History comes from Blockscout's free API (normal transactions, internal transactions and token transfers).
+- History comes from Blockscout (normal transactions, internal transactions and token transfers). Hosted servers need a free `BLOCKSCOUT_API_KEY` from dev.blockscout.com; without one Blockscout refuses most server requests. Calls are paced to its 5 per second limit.
 - Every transfer is valued in USD at that token's price **on the day it moved** (DefiLlama).
 - Tokens with no price feed (most memecoins) are valued from the trade itself: if you paid 0.5 ETH and got 40M of a token back in the same transaction, those tokens were worth 0.5 ETH. Later transfers of that token use the nearest trade price.
 - Tokens nobody paid for (airdrops), or with links and bait in their names, are treated as scams and left out of every total.
