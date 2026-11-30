@@ -357,11 +357,12 @@ export function compute(address, range, chains, holdings, priceAt, trading = nul
   }
   // Unsolicited airdrops: someone sends the wallet a huge bag of a thin token (e.g. memecoins dumped on
   // famous wallets). Price × amount can be millions that could never be sold. A non-major token the wallet
-  // only ever received, worth over $250k in one transfer, is left out of the totals.
+  // only ever received, worth over $250k in one transfer that it didn't pay for, is left out of the totals.
   const sentOut = new Set(moves.filter((m) => m.dir === "out" && m.asset?.id).map((m) => m.asset.id));
+  const paidIn = new Set(moves.filter((m) => m.dir === "out").map((m) => `${m.chain}:${m.hash}`)); // txs where the wallet paid: real buys
   for (let i = moves.length - 1; i >= 0; i--) {
     const m = moves[i];
-    if (m.dir !== "in" || m.kind !== "token" || m.usd <= 250_000 || isStable(m.asset?.symbol) || MAJORS.has(String(m.asset?.symbol).toUpperCase()) || sentOut.has(m.asset?.id)) continue;
+    if (m.dir !== "in" || m.kind !== "token" || m.usd <= 250_000 || isStable(m.asset?.symbol) || MAJORS.has(String(m.asset?.symbol).toUpperCase()) || sentOut.has(m.asset?.id) || paidIn.has(`${m.chain}:${m.hash}`)) continue;
     moves.splice(i, 1);
     unpriced++;
   }

@@ -435,3 +435,17 @@ test("giant unsolicited airdrops of thin tokens don't count as volume", () => {
   assert.equal(s.inUsd, 500_000, "the stablecoin counts, the dumped token doesn't");
   assert.equal(s.unpriced, 1);
 });
+
+test("a big memecoin buy that's still held is not mistaken for an airdrop", () => {
+  const W = "0x1111111111111111111111111111111111111111", R = "0xb0b0000000000000000000000000000000000009";
+  const ETH = { id: "coingecko:ethereum", symbol: "ETH" }, PEPE = { id: "base:0xpepe", symbol: "PEPE" };
+  const t = Date.UTC(2026, 5, 1) / 1000;
+  const moves = [
+    { chain: "base", hash: "0x1", ts: t, from: W, to: R, dir: "out", amount: 200, asset: ETH, kind: "native" },
+    { chain: "base", hash: "0x1", ts: t, from: R, to: W, dir: "in", amount: 1e10, asset: PEPE, kind: "token" },
+  ];
+  const chains = [{ chain: "base", moves, gas: [], calls: [], nfts: [], sent: 1, since: null, partial: false }];
+  const s = compute(W, { from: t - 10, to: t + 10 }, chains, [], (id) => (id === ETH.id ? 2000 : null));
+  assert.equal(s.memecoins.boughtUsd, 400_000);
+  assert.equal(s.inUsd, 400_000, "the $400k of PEPE bought counts");
+});
