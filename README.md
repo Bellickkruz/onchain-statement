@@ -97,7 +97,7 @@ The card preview only appears on X once the site is public. On localhost the Sha
 - `core/share.mjs`: signed share links
 - `core/demo.mjs`: the demo wallet
 - `api/`: endpoints (`/api/statement`, `/api/card`, `/s/<token>`, `/api/leaderboard`, `/api/join`)
-- `public/`: the page (`fx.js` holds the ocean scene, reveal and celebrations; `creatures/` the nine tier creatures, made by `node scripts/build-assets.mjs`)
+- `public/`: the page (`main.js` runs the page, `fx.js` holds the ocean scene, reveal and celebrations; `creatures/` the nine tier creatures, made by `node scripts/build-assets.mjs`)
 - `dev-server.mjs`: local server for your Mac (Vercel doesn't use it; it serves `public/` and runs `api/` as functions)
 
 Fonts: Poppins and Archivo Black, both under the SIL Open Font License (see `public/fonts`).
