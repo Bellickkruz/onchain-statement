@@ -5,7 +5,7 @@
 // Hyperliquid's trading side (HyperCore) isn't an EVM chain; it lives in hyperliquid.mjs.
 export const CHAINS = {
   ethereum: { key: "ethereum", chainId: 1, name: "Ethereum", source: "blockscout", blockscout: "https://eth.blockscout.com", llama: "ethereum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://etherscan.io/tx/", l2: false },
-  base: { key: "base", chainId: 8453, name: "Base", source: "blockscout", blockscout: "https://base.blockscout.com", llama: "base", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://basescan.org/tx/", l2: true },
+  base: { key: "base", chainId: 8453, name: "Base", source: "blockscout", blockscout: "https://base.blockscout.com", ankr: "base", paidOnBlockscout: true, llama: "base", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://basescan.org/tx/", l2: true },
   arbitrum: { key: "arbitrum", chainId: 42161, name: "Arbitrum", source: "blockscout", blockscout: "https://arbitrum.blockscout.com", llama: "arbitrum", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://arbiscan.io/tx/", l2: true },
   optimism: { key: "optimism", chainId: 10, name: "Optimism", source: "blockscout", blockscout: "https://optimism.blockscout.com", llama: "optimism", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://optimistic.etherscan.io/tx/", l2: true },
   polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
@@ -19,9 +19,16 @@ export const HYPERCORE = { key: "hypercore", name: "Hyperliquid", explorer: "htt
 
 export const chainInfo = (key) => CHAINS[key] ?? (key === "hypercore" ? HYPERCORE : { key, name: key, explorer: "", l2: true });
 
+// Base is a "featured" chain on Blockscout's universal API (paid plans only). With an Ankr key we read
+// Base from Ankr; otherwise from base.blockscout.com directly, without the key.
+export function sourceOf(c, env = process.env) {
+  if (c.paidOnBlockscout && env.ANKR_API_KEY) return "ankr";
+  return c.source;
+}
+
 // A chain is on when its data source is available (keys are optional and switch chains on).
 export function enabledChains(env = process.env) {
-  return Object.values(CHAINS).filter((c) => c.source === "blockscout" || (c.source === "ankr" && env.ANKR_API_KEY) || (c.source === "etherscan" && env.ETHERSCAN_API_KEY)).map((c) => c.key);
+  return Object.values(CHAINS).filter((c) => { const s = sourceOf(c, env); return s === "blockscout" || (s === "ankr" && env.ANKR_API_KEY) || (s === "etherscan" && env.ETHERSCAN_API_KEY); }).map((c) => c.key);
 }
 export const disabledChains = (env = process.env) => Object.keys(CHAINS).filter((k) => !enabledChains(env).includes(k));
 

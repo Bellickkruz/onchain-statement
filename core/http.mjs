@@ -13,12 +13,12 @@ async function pace(host) {
   if (!/(^|\.)blockscout\.com$/.test(host) || host.startsWith("bens.")) return;
   const now = Date.now();
   const slot = Math.max(now, gates.get(host) ?? 0);
-  gates.set(host, slot + 215);
+  gates.set(host, slot + 250);
   if (slot > now) await sleep(slot - now);
 }
 const tooMany = (res, body) => res.status === 429 || /too many requests/i.test(String(body?.message ?? body?.result ?? ""));
 
-export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}, retried = false) {
+export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}, tries = 0) {
   const host = new URL(url).host;
   await pace(host);
   let res;
@@ -28,10 +28,10 @@ export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}, retr
     throw new UpstreamError(`${host} did not answer in time`, 0);
   }
   const body = await res.json().catch(() => null);
-  // Told to slow down: wait a moment and try once more.
-  if (tooMany(res, body) && !retried) {
-    await sleep(1200);
-    return getJson(url, { timeoutMs, headers }, true);
+  // Told to slow down: back off (1s, 2s, 4s, with jitter) and try again, up to 3 times.
+  if (tooMany(res, body) && tries < 3) {
+    await sleep(1000 * 2 ** tries + Math.random() * 400);
+    return getJson(url, { timeoutMs, headers }, tries + 1);
   }
   if (!res.ok) throw new UpstreamError(body?.message || body?.error || `${host} returned HTTP ${res.status}`, res.status);
   return body;

@@ -1,7 +1,7 @@
 // Pulls a wallet's raw history, holdings and prices from public APIs:
-//   Blockscout (free, no key) for most chains, Etherscan V2 for HyperEVM, Ankr for BNB Chain,
+//   Blockscout for most chains, Etherscan V2 for HyperEVM, Ankr for BNB Chain (and Base when keyed),
 //   DefiLlama for current and historical USD prices.
-import { CHAINS, SPAM_WORDS } from "./chains.mjs";
+import { CHAINS, SPAM_WORDS, sourceOf } from "./chains.mjs";
 import { protocolForToken } from "./protocols.mjs";
 import { getJson, pool, UpstreamError } from "./http.mjs";
 
@@ -38,13 +38,13 @@ const bsKey = () => process.env.BLOCKSCOUT_API_KEY;
 function accountUrl(chain, action, address) {
   const c = CHAINS[chain];
   if (c.source === "etherscan") return `https://api.etherscan.io/v2/api?chainid=${c.chainId}&apikey=${process.env.ETHERSCAN_API_KEY}&module=account&action=${action}&address=${address}`;
-  if (bsKey()) return `https://api.blockscout.com/v2/api?chain_id=${c.chainId}&apikey=${bsKey()}&module=account&action=${action}&address=${address}`;
+  if (bsKey() && !c.paidOnBlockscout) return `https://api.blockscout.com/v2/api?chain_id=${c.chainId}&apikey=${bsKey()}&module=account&action=${action}&address=${address}`;
   return `${c.blockscout}/api?module=account&action=${action}&address=${address}`;
 }
 // Blockscout REST v2, e.g. bsRest("base", `/addresses/${a}/token-balances`)
 export function bsRest(chain, path) {
   const c = CHAINS[chain];
-  if (bsKey()) return `https://api.blockscout.com/${c.chainId}/api/v2${path}${path.includes("?") ? "&" : "?"}apikey=${bsKey()}`;
+  if (bsKey() && !c.paidOnBlockscout) return `https://api.blockscout.com/${c.chainId}/api/v2${path}${path.includes("?") ? "&" : "?"}apikey=${bsKey()}`;
   return `${c.blockscout}/api/v2${path}`;
 }
 
@@ -81,7 +81,7 @@ async function firstSeen(chain, address) {
 // Every value movement touching the wallet on one chain, normalised.
 // moves: value in/out · gas: fees paid · calls: transactions sent (who the wallet talked to)
 export async function fetchChain(chain, address, range) {
-  if (CHAINS[chain].source === "ankr") return fetchChainAnkr(chain, address, range);
+  if (sourceOf(CHAINS[chain]) === "ankr") return fetchChainAnkr(chain, address, range);
   const { from, to, deadline } = range;
   const me = address.toLowerCase();
   const c = CHAINS[chain];
@@ -217,7 +217,7 @@ async function fetchChainAnkr(chain, address, { from, to }) {
 // What the wallet holds right now on one chain: priced tokens, plus protocol positions even when unpriced.
 export async function fetchHoldings(chain, address) {
   const c = CHAINS[chain];
-  if (c.source === "ankr") {
+  if (sourceOf(c) === "ankr") {
     const r = await ankr("ankr_getAccountBalance", { blockchain: [c.ankr], walletAddress: address, onlyWhitelisted: true });
     const out = [];
     for (const a of r?.assets ?? []) {
