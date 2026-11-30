@@ -198,13 +198,13 @@ async function ankrPages(method, params, key, deadline = Infinity) {
   return { rows: out, partial: true };
 }
 
-async function fetchChainAnkr(chain, address, { from, to }) {
+async function fetchChainAnkr(chain, address, { from, to, deadline }) {
   const me = address.toLowerCase();
   const c = CHAINS[chain];
   const base = { blockchain: c.ankr, address: [me], fromTimestamp: from, toTimestamp: to };
   const [txs, tokens] = await Promise.all([
-    ankrPages("ankr_getTransactionsByAddress", base, "transactions", range.deadline),
-    ankrPages("ankr_getTokenTransfers", base, "transfers", range.deadline),
+    ankrPages("ankr_getTransactionsByAddress", base, "transactions", deadline),
+    ankrPages("ankr_getTokenTransfers", base, "transfers", deadline),
   ]);
   const dir = (f, t) => (f === me && t === me ? "self" : f === me ? "out" : "in");
   const moves = [], gas = [], calls = [];
