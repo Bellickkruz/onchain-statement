@@ -479,6 +479,8 @@ test("ownership: a self-send of the exact amount after the challenge proves the 
   const W = "0x00000000000000000000000000000000000000d1";
   const ch = startChallenge(W, "arbitrum");
   assert.match(ch.amount, /^0\.0000\d{4}$/);
+  assert.equal(ch.link, `ethereum:${W}@42161?value=${ch.wei}`, "the pre-filled send goes to the wallet itself");
+  assert.ok(ch.metamask.includes(`/send/${W}@42161?value=${ch.wei}`));
   const wei = (BigInt(ch.amount.slice(6)) * 10n ** 10n).toString();
   const now = Math.floor(Date.now() / 1000);
   let txs = [];

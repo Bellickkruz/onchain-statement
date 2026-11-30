@@ -26,7 +26,10 @@ export function startChallenge(address, chain) {
   const amt = amountFor();
   const at = now();
   const token = signShare({ k: "challenge", a, ch: chain, wei: amt.wei, at });
-  return { token, address: a, chain, chainName: CHAINS[chain].name, symbol: CHAINS[chain].native.symbol, amount: amt.text, expiresAt: at + CHALLENGE_TTL };
+  const c = CHAINS[chain];
+  // EIP-681 payment link: opens a wallet's Send screen pre-filled (to yourself, this amount, this chain).
+  const link = `ethereum:${a}@${c.chainId}?value=${amt.wei}`;
+  return { token, address: a, chain, chainId: c.chainId, chainName: c.name, symbol: c.native.symbol, amount: amt.text, wei: amt.wei, link, metamask: `https://metamask.app.link/send/${a}@${c.chainId}?value=${amt.wei}`, expiresAt: at + CHALLENGE_TTL };
 }
 
 export async function checkChallenge(token) {

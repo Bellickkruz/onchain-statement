@@ -1,3 +1,4 @@
+import { qrSvg } from "./qr.js";
 import { burst, burstAt, countUp, isCalm, pixelAvatar, reveal, setCalm, setReading, startScene, tilt } from "./fx.js";
 
 // Onchain Statement page. Every name, symbol and label from the chain goes in with textContent: token names are attacker-controlled.
@@ -125,8 +126,30 @@ const saveProof = (a, p) => {
   proofs[a] = p;
   try { localStorage.setItem("os-proofs", JSON.stringify(proofs)); } catch { /* private mode: kept for this visit */ }
 };
-const PROOF_CHAINS = [["base", "Base"], ["arbitrum", "Arbitrum"], ["optimism", "Optimism"], ["polygon", "Polygon"], ["bnb", "BNB Chain"], ["robinhood", "Robinhood Chain"], ["ethereum", "Ethereum (higher gas)"]];
-$("v-chain").replaceChildren(...PROOF_CHAINS.map(([v, t]) => { const o = el("option", null, t); o.value = v; return o; }));
+// Approximate gas for one plain transfer (the amount itself comes back to you).
+const PROOF_CHAINS = [
+  { key: "base", name: "Base", gas: "under $0.01", coin: "ETH" },
+  { key: "arbitrum", name: "Arbitrum", gas: "under $0.01", coin: "ETH" },
+  { key: "optimism", name: "Optimism", gas: "under $0.01", coin: "ETH" },
+  { key: "polygon", name: "Polygon", gas: "under $0.01", coin: "POL" },
+  { key: "bnb", name: "BNB Chain", gas: "under $0.01", coin: "BNB" },
+  { key: "robinhood", name: "Robinhood Chain", gas: "under $0.01", coin: "ETH" },
+  { key: "ethereum", name: "Ethereum", gas: "about $0.05–$1", coin: "ETH" },
+];
+let proofChain = "base";
+$("v-chains").replaceChildren(...PROOF_CHAINS.map((c) => {
+  const b = el("button", "v-chain-opt", c.name);
+  b.type = "button";
+  b.setAttribute("role", "radio");
+  b.dataset.chain = c.key;
+  const g = el("small");
+  g.append(el("span", "gas", `Gas ${c.gas}`), ` · paid in ${c.coin}`);
+  b.append(g);
+  b.onclick = () => { proofChain = c.key; markChain(); newChallenge(); };
+  return b;
+}));
+const markChain = () => document.querySelectorAll(".v-chain-opt").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.chain === proofChain)));
+markChain();
 let challenge = null, verifyQueue = [], polling = null;
 
 const copyBtn = (btn, text) => {
@@ -143,14 +166,23 @@ async function newChallenge() {
   $("v-msg").textContent = "";
   $("v-who").textContent = `${verifyQueue.length > 1 ? `Wallet 1 of ${verifyQueue.length}: ` : "Wallet: "}${address}`;
   $("v-amount").textContent = "…";
+  $("v-qr").replaceChildren();
+  challenge = null;
   try {
-    const res = await fetch("/api/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, chain: $("v-chain").value }) });
+    const res = await fetch("/api/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address, chain: proofChain }) });
     const c = await res.json();
     if (!res.ok) throw new Error(c.error);
+    // Belt and braces: the pre-filled send must go to the wallet itself, nowhere else.
+    if (c.address !== address || !c.link.startsWith(`ethereum:${address}@`)) throw new Error("Something's off with that check. Start again.");
     challenge = c;
     $("v-chain-name").textContent = c.chainName;
     $("v-amount").textContent = `${c.amount} ${c.symbol}`;
+    $("v-amount2").textContent = `${c.amount} ${c.symbol}`;
     $("v-addr").textContent = c.address;
+    $("v-open").href = c.link;
+    $("v-mm").href = c.metamask;
+    // Our own SVG of black squares, built from the link (no outside data in it).
+    $("v-qr").innerHTML = qrSvg(c.link, 6);
     copyBtn($("v-copy-amt"), c.amount);
     copyBtn($("v-copy-addr"), c.address);
   } catch (e) {
@@ -164,7 +196,7 @@ function startVerify(addresses) {
   newChallenge();
   $("verify").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-$("v-chain").addEventListener("change", newChallenge);
+
 $("v-check").addEventListener("click", () => {
   if (!challenge) return;
   clearInterval(polling);

@@ -360,3 +360,17 @@ body.calm .tilt { transform: none !important; }
 .v-steps code { font-family: var(--mono); background: #00000030; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
 .mini { padding: 3px 10px; font-size: 12px; border-radius: 999px; background: #ffffff22; color: inherit; margin-left: 4px; }
 @media print { .verify { display: none !important; } }
+
+.v-label { font-weight: 600; font-size: 14px; margin: 14px 0 8px; }
+.v-label code { font-family: var(--mono); background: #00000030; padding: 2px 6px; border-radius: 6px; }
+.v-chains { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.v-chain-opt { text-align: left; display: block; padding: 10px 12px; border-radius: 12px; background: #ffffff10; border: 1px solid #ffffff25; color: inherit; font: 500 14px Poppins, sans-serif; cursor: pointer; }
+.v-chain-opt small { display: block; font-weight: 400; font-size: 12px; opacity: .75; margin-top: 2px; }
+.v-chain-opt .gas { color: var(--lime); font-weight: 600; opacity: 1; }
+.v-chain-opt[aria-checked="true"] { border-color: var(--lime); background: #c6ff3a1f; }
+.v-send { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.v-qr { width: 156px; height: 156px; border-radius: 12px; overflow: hidden; background: #fff; flex: none; }
+.v-qr svg { width: 100%; height: 100%; display: block; }
+.v-send-side { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.v-manual { margin-top: 10px; font-size: 14px; }
+.v-manual summary { cursor: pointer; opacity: .85; }

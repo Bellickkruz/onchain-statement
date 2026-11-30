@@ -10,7 +10,7 @@ export const CHAINS = {
   optimism: { key: "optimism", chainId: 10, name: "Optimism", source: "blockscout", blockscout: "https://optimism.blockscout.com", llama: "optimism", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://optimistic.etherscan.io/tx/", l2: true },
   polygon: { key: "polygon", chainId: 137, name: "Polygon", source: "blockscout", blockscout: "https://polygon.blockscout.com", ankr: "polygon", paidOnBlockscout: true, llama: "polygon", native: { symbol: "POL", id: "coingecko:polygon-ecosystem-token" }, explorer: "https://polygonscan.com/tx/", l2: true },
   robinhood: { key: "robinhood", chainId: 4663, name: "Robinhood Chain", source: "blockscout", blockscout: "https://robinhoodchain.blockscout.com", llama: "robinhood", native: { symbol: "ETH", id: "coingecko:ethereum" }, explorer: "https://robinhoodchain.blockscout.com/tx/", l2: true },
-  bnb: { key: "bnb", name: "BNB Chain", source: "ankr", ankr: "bsc", llama: "bsc", native: { symbol: "BNB", id: "coingecko:binancecoin" }, explorer: "https://bscscan.com/tx/", l2: true },
+  bnb: { key: "bnb", chainId: 56, name: "BNB Chain", source: "ankr", ankr: "bsc", llama: "bsc", native: { symbol: "BNB", id: "coingecko:binancecoin" }, explorer: "https://bscscan.com/tx/", l2: true },
   hyperevm: { key: "hyperevm", name: "HyperEVM", source: "etherscan", chainId: 999, llama: "hyperliquid", native: { symbol: "HYPE", id: "coingecko:hyperliquid" }, explorer: "https://hyperevmscan.io/tx/", l2: true },
 };
 
