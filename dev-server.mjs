@@ -1,4 +1,4 @@
-// Local server: `npm start`, then open http://localhost:3000. On Vercel the same /api files run as functions.
+// Local server only: `npm start`, then open http://localhost:3000. On Vercel, public/ is served directly and api/ runs as functions.
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 
