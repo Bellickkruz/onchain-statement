@@ -127,7 +127,9 @@ async function join(silent = false) {
     const res = await fetch("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ share: current.share }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    $("join-msg").textContent = data.rank ? `You're #${data.rank} on the Biggest Fish board 🎉` : "You're on the board!";
+    $("join-msg").textContent = data.combined
+      ? `This wallet already counts in your combined entry${data.rank ? `, #${data.rank} on the board` : ""}.`
+      : data.rank ? `You're #${data.rank} on the Biggest Fish board 🎉` : "You're on the board!";
     if (!silent) burstAt($("join"), { count: 90 });
     $("join").textContent = "✓ On the board";
     loadBoard();

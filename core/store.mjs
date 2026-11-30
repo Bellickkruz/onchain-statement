@@ -60,6 +60,11 @@ export async function zset(key, member, score) {
   (load().z[key] ??= {})[member] = score;
   save();
 }
+export async function zrem(key, member) {
+  if (storeKind() === "redis") return redis(["ZREM", key, member]);
+  delete load().z[key]?.[member];
+  save();
+}
 export async function zincr(key, member, by = 1) {
   if (storeKind() === "redis") return Number(await redis(["ZINCRBY", key, by, member]));
   const z = (load().z[key] ??= {});

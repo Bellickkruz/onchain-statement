@@ -449,3 +449,22 @@ test("a big memecoin buy that's still held is not mistaken for an airdrop", () =
   assert.equal(s.memecoins.boughtUsd, 400_000);
   assert.equal(s.inUsd, 400_000, "the $400k of PEPE bought counts");
 });
+
+test("leaderboard: adding wallets later replaces your entry, never double-counts or shrinks it", async () => {
+  const y = String(new Date().getUTCFullYear());
+  const A = "0x00000000000000000000000000000000000000c1", B = "0x00000000000000000000000000000000000000c2";
+  const mine = async () => (await leaderboard(100)).volume.filter((x) => [A, B].includes(x.address));
+  await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 5000, x: 5, c: "Base", p: y }));
+  assert.equal((await mine()).length, 1);
+  // Later: B first, then A. Still one entry, now with the combined volume.
+  await joinBoard(signShare({ w: B, a: "combo", t: "dolphin", v: 90_000, x: 50, c: "Base", p: y, n: 2, ws: [B, A] }));
+  let rows = await mine();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].volumeUsd, 90_000);
+  // Checking A alone again doesn't replace the bigger combined entry.
+  const r = await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 6000, x: 6, c: "Base", p: y }));
+  assert.equal(r.combined, true);
+  rows = await mine();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].volumeUsd, 90_000);
+});

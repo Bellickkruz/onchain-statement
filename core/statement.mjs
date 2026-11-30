@@ -289,6 +289,7 @@ export async function buildStatement(input, { from: fromStr, to: toStr, now = Da
     g: Math.round(s.gasUsd),
     b: s.badges.slice(0, 3),
     p: s.periodLabel,
+    ...(addresses.length > 1 ? { ws: addresses } : {}), // all wallets, so the leaderboard can merge entries
     ...(demo ? { demo: 1 } : {}),
   });
   return s;

@@ -38,10 +38,33 @@ export async function joinBoard(token) {
   if (!card || !isEvmAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
   if (card.p !== String(year())) throw Object.assign(new Error(`Only full-year ${year()} statements can join the leaderboard. Reset the dates to this year and try again.`), { status: 400 });
   if (card.demo) throw Object.assign(new Error("The demo wallet can't join the leaderboard."), { status: 400 });
-  await store.zset(`lb:vol:${year()}`, card.w, card.v);
-  await store.set(`prof:${card.w}`, JSON.stringify({ name: card.a, tier: card.t, v: card.v, x: card.x, c: card.c, at: Date.now() }));
-  const rank = await rankOf(card.w);
-  return { ok: true, rank };
+  // One person, one entry. Each wallet can sit in only one entry on the board:
+  //  - adding wallets later (A, then A+B or B+A) replaces the older entry instead of adding a second one;
+  //  - checking a single wallet that's already inside a bigger combined entry doesn't shrink that entry.
+  const y = year(), board = `lb:vol:${y}`;
+  const me = card.w.toLowerCase();
+  const ws = [...new Set([me, ...(Array.isArray(card.ws) ? card.ws : [])].map((a) => String(a).toLowerCase()))].filter(isEvmAddress).slice(0, 5);
+  const owners = await store.getMany(ws.map((a) => `own:${y}:${a}`));
+  const entries = [];
+  for (const k of new Set([me, ...owners.filter(Boolean)])) if ((await store.zscore(board, k)) != null) entries.push(k);
+  const profs = await store.getMany(entries.map((k) => `prof:${k}`));
+  const walletsOf = (i) => {
+    try {
+      const p = typeof profs[i] === "string" ? JSON.parse(profs[i]) : profs[i];
+      return Array.isArray(p?.ws) ? p.ws : [entries[i]];
+    } catch {
+      return [entries[i]];
+    }
+  };
+  for (let i = 0; i < entries.length; i++) {
+    const old = walletsOf(i);
+    if (old.length > ws.length && ws.every((a) => old.includes(a))) return { ok: true, rank: await rankOf(entries[i]), combined: true };
+  }
+  for (const k of entries) if (k !== me) await store.zrem(board, k);
+  await store.zset(board, me, card.v);
+  await store.set(`prof:${me}`, JSON.stringify({ name: card.a, tier: card.t, v: card.v, x: card.x, c: card.c, ws, at: Date.now() }));
+  for (const a of ws) await store.set(`own:${y}:${a}`, me);
+  return { ok: true, rank: await rankOf(me) };
 }
 
 async function rankOf(address) {
