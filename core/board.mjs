@@ -1,0 +1,71 @@
+// Referrals and the leaderboard, on top of the store.
+import { isEvmAddress } from "./chains.mjs";
+import { readShare } from "./share.mjs";
+import * as store from "./store.mjs";
+
+const year = () => new Date().getUTCFullYear();
+const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+// A referral only counts for a real wallet: some volume and a few transactions.
+export const REFERRAL_MIN = { volumeUsd: 100, txCount: 3 };
+
+// Called after a statement is built. Open to everyone, with guards against farming:
+//  - the referred wallet must be real (some volume, a few transactions) and counts once, ever;
+//  - one referral per visitor (browser + network) per referrer;
+//  - at most 15 referrals a day from one network.
+export async function recordReferral(statement, ref, visitor) {
+  const referrer = String(ref ?? "").toLowerCase();
+  const wallet = statement.address;
+  if (statement.source !== "live" || !isEvmAddress(referrer) || referrer === wallet) return false;
+  if (statement.tierVolumeUsd < REFERRAL_MIN.volumeUsd || statement.txCount < REFERRAL_MIN.txCount) return false;
+  if (visitor?.id && !(await store.setIfNew(`refv:${referrer}:${visitor.id}`, "1"))) return false;
+  if (visitor?.net) {
+    const day = new Date().toISOString().slice(0, 10);
+    const n = await store.zincr(`refnet:${day}`, visitor.net, 1);
+    if (n > 15) return false;
+  }
+  const fresh = await store.setIfNew(`refd:${wallet}`, referrer);
+  if (fresh) await store.zincr(`lb:ref:${year()}`, referrer, 1);
+  return fresh;
+}
+
+export async function referralCount(address) {
+  return (await store.zscore(`lb:ref:${year()}`, address)) ?? 0;
+}
+
+// Joining uses the signed share token, so nobody can post a fake volume.
+export async function joinBoard(token) {
+  const card = readShare(token);
+  if (!card || !isEvmAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
+  if (card.p !== String(year())) throw Object.assign(new Error(`Only full-year ${year()} statements can join the leaderboard. Reset the dates to this year and try again.`), { status: 400 });
+  if (card.demo) throw Object.assign(new Error("The demo wallet can't join the leaderboard."), { status: 400 });
+  await store.zset(`lb:vol:${year()}`, card.w, card.v);
+  await store.set(`prof:${card.w}`, JSON.stringify({ name: card.a, tier: card.t, v: card.v, x: card.x, c: card.c, at: Date.now() }));
+  const rank = await rankOf(card.w);
+  return { ok: true, rank };
+}
+
+async function rankOf(address) {
+  const top = await store.ztop(`lb:vol:${year()}`, 1000);
+  const i = top.findIndex((t) => t.member === address);
+  return i < 0 ? null : i + 1;
+}
+
+export async function leaderboard(n = 50) {
+  const y = year();
+  const [vol, refs] = await Promise.all([store.ztop(`lb:vol:${y}`, n), store.ztop(`lb:ref:${y}`, n)]);
+  const profiles = await store.getMany([...new Set([...vol, ...refs].map((x) => `prof:${x.member}`))]);
+  const byKey = {};
+  [...new Set([...vol, ...refs].map((x) => x.member))].forEach((m, i) => {
+    try {
+      byKey[m] = profiles[i] ? (typeof profiles[i] === "string" ? JSON.parse(profiles[i]) : profiles[i]) : null;
+    } catch {
+      byKey[m] = null;
+    }
+  });
+  return {
+    year: y,
+    store: store.storeKind(),
+    volume: vol.map((x, i) => ({ rank: i + 1, address: x.member, name: byKey[x.member]?.name ?? short(x.member), tier: byKey[x.member]?.tier ?? null, volumeUsd: x.score, txCount: byKey[x.member]?.x ?? null, topChain: byKey[x.member]?.c ?? null })),
+    referrers: refs.map((x, i) => ({ rank: i + 1, address: x.member, name: byKey[x.member]?.name ?? short(x.member), tier: byKey[x.member]?.tier ?? null, referrals: x.score })),
+  };
+}

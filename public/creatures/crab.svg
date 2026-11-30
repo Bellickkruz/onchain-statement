@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 340"><path d="M130 215 q-50 10 -66 50" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M270 215 q50 10 66 50" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M124 233 q-50 16 -66 58" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M276 233 q50 16 66 58" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M118 251 q-50 22 -66 66" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M282 251 q50 22 66 66" stroke="#e8463a" stroke-width="12" fill="none" stroke-linecap="round"/><path d="M112 175 q-10 -50 -46 -80" stroke="#e8463a" stroke-width="18" fill="none" stroke-linecap="round"/>
+      <g transform="translate(66 78) rotate(-30)">
+        <ellipse cx="0" cy="-16" rx="40" ry="24" fill="#ff5a4e"/>
+        <ellipse cx="-6" cy="20" rx="30" ry="17" fill="#ff5a4e"/>
+        <ellipse cx="-10" cy="-22" rx="14" ry="7" fill="#ff8a80"/>
+      </g><path d="M288 175 q10 -50 46 -80" stroke="#e8463a" stroke-width="18" fill="none" stroke-linecap="round"/>
+      <g transform="translate(334 78) rotate(30)">
+        <ellipse cx="0" cy="-16" rx="40" ry="24" fill="#ff5a4e"/>
+        <ellipse cx="6" cy="20" rx="30" ry="17" fill="#ff5a4e"/>
+        <ellipse cx="10" cy="-22" rx="14" ry="7" fill="#ff8a80"/>
+      </g>
+      <ellipse cx="200" cy="205" rx="130" ry="82" fill="#ff5a4e"/><ellipse cx="200" cy="225" rx="96" ry="44" fill="#ff7a6e"/>
+      <line x1="170" y1="130" x2="164" y2="96" stroke="#e8463a" stroke-width="10"/><line x1="230" y1="130" x2="236" y2="96" stroke="#e8463a" stroke-width="10"/>
+      <circle cx="162" cy="88" r="20" fill="#fff"/><circle cx="166" cy="90" r="11" fill="#0b1020"/><circle cx="170.4" cy="84.4" r="4" fill="#fff"/><circle cx="238" cy="88" r="20" fill="#fff"/><circle cx="242" cy="90" r="11" fill="#0b1020"/><circle cx="246.4" cy="84.4" r="4" fill="#fff"/><path d="M180 196 q20 22 40 0" stroke="#0b1020" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="150" cy="200" rx="13" ry="7" fill="#ff7ab6" opacity=".55"/><ellipse cx="250" cy="200" rx="13" ry="7" fill="#ff7ab6" opacity=".55"/></svg>

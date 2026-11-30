@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/statement.js": { "maxDuration": 60 },
+    "api/card.js": { "includeFiles": "public/fonts/**" }
+  },
+  "rewrites": [{ "source": "/s/:d", "destination": "/api/share?d=:d" }]
+}

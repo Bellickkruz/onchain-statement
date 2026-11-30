@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onchain Statement · your wallet's bank statement</title>
+  <meta name="description" content="Paste any wallet. Get a bank-style statement: money in, money out, top senders, chains, holdings, and your sea-creature tier. Read-only, no wallet connect.">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="/"><span class="logo-mark">≋</span> Onchain Statement</a>
+    <nav class="top-nav"><a href="#leaderboard">Leaderboard</a><span class="top-note">Read-only · no wallet connect · free</span></nav>
+  </header>
+
+  <section class="hero" id="hero">
+    <h1>Your wallet's <span class="hl">bank statement.</span></h1>
+    <p class="lead">Money in, money out, who paid you most, where your money sits, and what sea creature you are. Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Robinhood Chain and Hyperliquid.</p>
+    <form id="form" class="form" autocomplete="off">
+      <div class="wallets" id="wallets">
+        <div class="wallet-row"><input class="wallet" id="address" name="address" placeholder="Paste a 0x… wallet address or ENS name" spellcheck="false" required></div>
+      </div>
+      <button type="button" class="add-wallet" id="add-wallet">+ Add another wallet <span>(bot wallets, old wallets… up to 5)</span></button>
+      <div class="dates">
+        <label>From <input type="date" id="from"></label>
+        <label>To <input type="date" id="to"></label>
+      </div>
+      <button type="submit" id="go">Get statement</button>
+    </form>
+    <p class="try">No wallet handy? <a href="#" id="demo">Try the demo wallet</a></p>
+    <p class="error" id="error" role="alert" hidden></p>
+  </section>
+
+  <section class="loading" id="loading" hidden>
+    <div class="bubbles"><span></span><span></span><span></span></div>
+    <p id="loading-text">Diving into the chains…</p>
+  </section>
+
+  <main id="result" hidden>
+    <section class="share-zone">
+      <div class="card-wrap" id="card-wrap"><img id="card" class="card-img" alt="Your statement card" width="1200" height="630"></div>
+      <div class="share-side">
+        <p class="kicker">Your tier</p>
+        <div class="tier-head"><img id="tier-creature" class="tier-creature" alt="" title="Tap me"><h2 id="tier-name"></h2></div>
+        <p id="tier-line" class="tier-line"></p>
+        <div class="tier-bar"><div id="tier-fill"></div></div>
+        <p id="tier-next" class="muted"></p>
+        <div class="share-buttons">
+          <a id="share-x" class="btn btn-x" target="_blank" rel="noopener">Share on X</a>
+          <a id="download" class="btn btn-ghost" download="onchain-statement.png">Download card</a>
+          <button id="copy" class="btn btn-ghost" type="button">Copy link</button>
+        </div>
+        <div id="badges" class="badges"></div>
+        <div class="join-box">
+          <button id="join" class="btn btn-lime" type="button">🐋 Join the Biggest Fish board</button>
+          <p id="join-msg" class="muted" role="status"></p>
+        </div>
+        <div class="ref-box" id="ref-box">
+          <p class="kicker">Your referral link</p>
+          <div class="ref-row"><input id="ref-link" readonly><button id="ref-copy" class="btn btn-ghost" type="button">Copy</button></div>
+          <p class="muted" id="ref-count"></p>
+        </div>
+      </div>
+    </section>
+
+    <article class="paper" id="paper">
+      <div class="paper-head">
+        <div>
+          <p class="doc-title">STATEMENT OF ACCOUNT</p>
+          <p class="doc-sub">Onchain Statement · multichain wallet</p>
+        </div>
+        <div class="stamp" id="stamp"></div>
+      </div>
+      <dl class="meta">
+        <div><dt>Account</dt><dd id="m-account" class="mono"></dd></div>
+        <div><dt>Period</dt><dd id="m-period"></dd></div>
+        <div><dt>Statement date</dt><dd id="m-date"></dd></div>
+        <div><dt>Reference</dt><dd id="m-ref" class="mono"></dd></div>
+      </dl>
+
+      <section id="wallets-wrap" hidden>
+        <h3>Your wallets</h3>
+        <table class="list" id="wallet-table"></table>
+        <p class="muted small-note" id="self-note"></p>
+      </section>
+
+      <h3>Account summary</h3>
+      <div class="summary">
+        <div class="sum in"><span>Money in</span><b id="s-in"></b></div>
+        <div class="sum out"><span>Money out</span><b id="s-out"></b></div>
+        <div class="sum"><span>Net flow</span><b id="s-net"></b></div>
+        <div class="sum"><span>Current balance</span><b id="s-bal"></b></div>
+      </div>
+      <table class="kv" id="kv"></table>
+
+      <div class="grid2">
+        <section>
+          <h3>Who sent you the most</h3>
+          <table class="list" id="senders"></table>
+        </section>
+        <section>
+          <h3>Who you sent the most to</h3>
+          <table class="list" id="recipients"></table>
+        </section>
+      </div>
+
+      <div class="grid2">
+        <section>
+          <h3>Chains you used</h3>
+          <div id="chains" class="bars"></div>
+        </section>
+        <section>
+          <h3>Top protocols you used</h3>
+          <table class="list" id="protocols"></table>
+        </section>
+      </div>
+
+      <h3>Where your money is now</h3>
+      <div class="grid2">
+        <section>
+          <p class="sub-h">By protocol</p>
+          <div id="where-proto" class="bars"></div>
+        </section>
+        <section>
+          <p class="sub-h">By chain</p>
+          <div id="where" class="bars"></div>
+        </section>
+      </div>
+      <table class="list small" id="holdings"></table>
+
+      <section id="trading-wrap" hidden>
+        <h3>Hyperliquid trading</h3>
+        <div class="highlights" id="trading"></div>
+        <p class="muted small-note" id="trading-coins"></p>
+      </section>
+
+      <section id="memes-wrap" hidden>
+        <h3>Memecoins &amp; small tokens</h3>
+        <div class="highlights" id="memes"></div>
+        <table class="list" id="meme-table"></table>
+        <p class="muted small-note" id="memes-note"></p>
+      </section>
+
+      <section id="nfts-wrap" hidden>
+        <h3>NFTs</h3>
+        <div class="highlights" id="nft-cards"></div>
+        <table class="list" id="nft-table"></table>
+        <p class="muted small-note" id="nft-held"></p>
+        <div class="nft-gallery" id="nft-gallery"></div>
+      </section>
+
+      <h3>Month by month</h3>
+      <div class="months" id="months"></div>
+      <p class="legend"><span class="dot in"></span> Money in <span class="dot out"></span> Money out</p>
+
+      <h3>Highlights</h3>
+      <div class="highlights" id="highlights"></div>
+
+      <h3>Transactions <span class="muted" id="rows-note"></span></h3>
+      <div class="ledger-wrap">
+        <table class="ledger" id="ledger">
+          <thead><tr><th>Date</th><th>Chain</th><th>Description</th><th class="num">Money in</th><th class="num">Money out</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="foot" id="foot"></div>
+      <div class="paper-actions"><button class="btn btn-ghost" type="button" id="print">Print / save as PDF</button></div>
+    </article>
+  </main>
+
+  <section class="board" id="leaderboard">
+    <h2 class="board-title">2026 Leaderboard</h2>
+    <p class="lead small">Volume counts money moved plus Hyperliquid trading. Share your statement or tap Join to get on the board.</p>
+    <div class="board-grid">
+      <div class="board-card">
+        <h3>🐋 Biggest Fish</h3>
+        <ol class="board-list" id="lb-volume"></ol>
+      </div>
+      <div class="board-card">
+        <h3>🔗 Top Referrers</h3>
+        <ol class="board-list" id="lb-refs"></ol>
+      </div>
+    </div>
+  </section>
+
+  <footer class="site-foot">Prices from DefiLlama on the day each transfer happened · Data from Blockscout · Not financial advice</footer>
+  <button class="calm-toggle" id="calm-toggle" type="button" aria-pressed="false" title="Turn the animations on or off">🌊 Calm mode</button>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

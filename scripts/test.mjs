@@ -1,0 +1,423 @@
+// Offline tests: Blockscout, Hyperliquid, Ankr and DefiLlama are faked, so these run without internet.
+process.env.STORE_FILE = ":memory:";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { toUnits } from "../core/fetch.mjs";
+import { tierFor, TIERS } from "../core/tiers.mjs";
+import { signShare, readShare } from "../core/share.mjs";
+import { buildStatement, compute } from "../core/statement.mjs";
+import { cardPng, money } from "../core/card.mjs";
+import { recordReferral, joinBoard, leaderboard, referralCount } from "../core/board.mjs";
+import { protocolForToken, protocolForContract } from "../core/protocols.mjs";
+import { trendingCoins, TRENDING_2026 } from "../core/trending.mjs";
+
+const ME = "0x1111111111111111111111111111111111111111";
+const ALICE = "0xa11ce00000000000000000000000000000000001";
+const ROUTER = "0xc0ffee0000000000000000000000000000000003";
+const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const SCAM = "0x5ca0000000000000000000000000000000000bad";
+const T = Date.UTC(2026, 2, 10, 12) / 1000; // 10 Mar 2026
+const OLD = Date.UTC(2025, 5, 1) / 1000; // outside the 2026 range
+
+let HL_FILLS = [];
+let MULTI = false;
+const ME2 = "0x2222222222222222222222222222222222222222";
+function fakeFetch(url, init) {
+  const u = new URL(url);
+  if (u.host === "api.hyperliquid.xyz") {
+    const b = JSON.parse(init.body);
+    const out = { userFillsByTime: HL_FILLS, userNonFundingLedgerUpdates: HL_FILLS.length ? [{ time: T * 1000, hash: "0xh", delta: { type: "deposit", usdc: "500" } }] : [], clearinghouseState: { marginSummary: { accountValue: HL_FILLS.length ? "250" : "0" } }, spotClearinghouseState: { balances: [] }, allMids: { HYPE: "30" } }[b.type];
+    return Promise.resolve(new Response(JSON.stringify(out ?? null), { status: 200 }));
+  }
+  if (u.host === "api.opensea.io") {
+    if ((init?.headers?.["x-api-key"]) !== "os-test") return Promise.resolve(new Response("{}", { status: 401 }));
+    if (u.pathname.includes("/contract/")) return Promise.resolve(new Response(JSON.stringify({ collection: "pudgypenguins" }), { status: 200 }));
+    if (u.pathname.endsWith("/pudgypenguins/stats")) return Promise.resolve(new Response(JSON.stringify({ total: { floor_price: 10, floor_price_symbol: "ETH" } }), { status: 200 }));
+  }
+  if (u.host === "bens.services.blockscout.com") {
+    return u.pathname.endsWith("/tester.eth") ? Promise.resolve(new Response(JSON.stringify({ resolved_address: { hash: ME } }), { status: 200 })) : Promise.resolve(new Response("{}", { status: 404 }));
+  }
+  if (u.host === "rpc.ankr.com") {
+    const b = JSON.parse(init.body);
+    const result = {
+      ankr_getTransactionsByAddress: { transactions: [{ hash: "0xbnb1", timestamp: `0x${(T + 500).toString(16)}`, from: ALICE, to: ME, value: "0xde0b6b3a7640000", gasPrice: "0x0", gasUsed: "0x0", status: "0x1" }] },
+      ankr_getTokenTransfers: { transfers: [] },
+      ankr_getAccountBalance: { assets: [{ tokenName: "BNB", tokenSymbol: "BNB", balance: "0.5", balanceUsd: "300", tokenType: "NATIVE" }] },
+    }[b.method];
+    return Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200 }));
+  }
+  const json = (body) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  const base = u.host === "base.blockscout.com";
+  if (u.host.endsWith("blockscout.com") && u.pathname === "/api") {
+    const action = u.searchParams.get("action");
+    if (!base) return json({ status: "0", message: "No transactions found", result: [] });
+    if (action === "txlist" && u.searchParams.get("sort") === "asc") return json({ status: "1", result: [{ timeStamp: String(OLD) }] });
+    const who = (u.searchParams.get("address") ?? "").toLowerCase();
+    const between = { hash: "0xab", timeStamp: String(T + 900), from: ME2, to: ME, value: "500000000000000000", gasUsed: "21000", gasPrice: "1000000000", isError: "0" };
+    if (who === ME2) {
+      if (action === "txlist") return json({ status: "1", result: [between, { hash: "0xac", timeStamp: String(T + 950), from: ALICE, to: ME2, value: "1000000000000000000", gasUsed: "21000", gasPrice: "1", isError: "0" }] });
+      return json({ status: "0", message: "No transactions found", result: [] });
+    }
+    if (action === "txlist") {
+      return json({ status: "1", result: [
+        ...(MULTI ? [between] : []),
+        // 1 ETH in from Alice
+        { hash: "0xa1", timeStamp: String(T), from: ALICE, to: ME, value: "1000000000000000000", gasUsed: "21000", gasPrice: "1000000000", isError: "0" },
+        // 0.5 ETH out to Alice; we pay gas 21000 * 2 gwei
+        { hash: "0xa2", timeStamp: String(T + 60), from: ME, to: ALICE, value: "500000000000000000", gasUsed: "21000", gasPrice: "2000000000", isError: "0" },
+        // failed tx: no value moves, gas still paid
+        { hash: "0xa3", timeStamp: String(T + 120), from: ME, to: ROUTER, value: "100000000000000000", gasUsed: "50000", gasPrice: "2000000000", isError: "1" },
+        // last year: excluded
+        { hash: "0xa0", timeStamp: String(OLD), from: ALICE, to: ME, value: "9000000000000000000", gasUsed: "21000", gasPrice: "1", isError: "0" },
+      ] });
+    }
+    if (action === "txlistinternal") return json({ status: "1", result: [{ hash: "0xa4", timeStamp: String(T + 200), from: ROUTER, to: ME, value: "200000000000000000", isError: "0" }] });
+    if (action === "tokentx") {
+      return json({ status: "1", result: [
+        { hash: "0xb1", timeStamp: String(T + 300), from: ME, to: ROUTER, value: "250000000", contractAddress: USDC, tokenSymbol: "USDC", tokenName: "USD Coin", tokenDecimal: "6" },
+        { hash: "0xb2", timeStamp: String(T + 400), from: SCAM, to: ME, value: "1000000000000000000000000", contractAddress: SCAM, tokenSymbol: "CLAIM", tokenName: "Visit claim-rewards.xyz", tokenDecimal: "18" },
+      ] });
+    }
+  }
+  if (u.host.endsWith("blockscout.com") && u.pathname.endsWith("/nft")) {
+    return json(base && u.pathname.includes(ME) ? { items: [
+      { id: "42", image_url: "ipfs://QmPudgy42", metadata: { name: "Pudgy #42" }, token: { address_hash: "0xbd3531da5cf5857e7cfaa92426877b022e612cf8", name: "PudgyPenguins" } },
+      { id: "7", image_url: "javascript:alert(1)", metadata: { name: "Bad link" }, token: { address_hash: "0x1234567890123456789012345678901234567890", name: "Weird" } },
+      { id: "1", image_url: "https://x.test/a.png", metadata: { name: "Free gift" }, token: { address_hash: SCAM, name: "Visit claim-rewards.xyz" } },
+    ] } : { items: [] });
+  }
+  if (u.host.endsWith("blockscout.com") && u.pathname.endsWith("/token-balances")) {
+    return json(base ? [{ value: "100000000", token: { type: "ERC-20", address_hash: USDC, symbol: "USDC", name: "USD Coin", decimals: "6", exchange_rate: "1" } },
+      { value: "5", token: { type: "ERC-20", address_hash: SCAM, symbol: "CLAIM", name: "Visit claim-rewards.xyz", decimals: "0", exchange_rate: "100" } },
+      { value: "2", token: { type: "ERC-721", address_hash: "0xbd3531da5cf5857e7cfaa92426877b022e612cf8", symbol: "PPG", name: "PudgyPenguins" } },
+      { value: "1", token: { type: "ERC-1155", address_hash: SCAM, symbol: "GIFT", name: "Visit claim-rewards.xyz" } }] : []);
+  }
+  if (u.host.endsWith("blockscout.com") && u.pathname.startsWith("/api/v2/addresses/")) {
+    const a = u.pathname.split("/")[4];
+    if (a === ME) return json(base ? { coin_balance: "300000000000000000", exchange_rate: "3000", ens_domain_name: "tester.eth" } : { coin_balance: "0", exchange_rate: "3000" });
+    if (a === ALICE) return json({ ens_domain_name: "alice.eth", is_contract: false });
+    if (a === ROUTER) return json({ name: "Uniswap: Router", is_contract: true });
+    return json({});
+  }
+  if (u.host === "coins.llama.fi" && u.pathname.startsWith("/prices/current/")) {
+    const ids = decodeURIComponent(u.pathname.split("/prices/current/")[1]).split(",");
+    const coins = {};
+    for (const id of ids) if (id === "coingecko:ethereum" || id === "coingecko:binancecoin" || id === `base:${USDC}`) coins[id] = { price: id.includes("ethereum") ? 3000 : id.includes("binance") ? 600 : 1, confidence: 0.99 };
+    return json({ coins });
+  }
+  if (u.host === "coins.llama.fi" && u.pathname === "/batchHistorical") {
+    const want = JSON.parse(u.searchParams.get("coins"));
+    const coins = {};
+    for (const [id, tss] of Object.entries(want)) coins[id] = { prices: tss.map((ts) => ({ timestamp: ts, price: id.includes("ethereum") ? 2000 : id.includes("binance") ? 600 : 1 })) };
+    return json({ coins });
+  }
+  return Promise.resolve(new Response("not mocked", { status: 404 }));
+}
+
+test("toUnits handles decimals and big numbers", () => {
+  assert.equal(toUnits("1500000", 6), 1.5);
+  assert.equal(toUnits("1000000000000000000", 18), 1);
+  assert.equal(toUnits("0", 18), 0);
+  assert.equal(toUnits("not a number", 18), 0);
+});
+
+test("tiers follow the volume thresholds", () => {
+  assert.equal(tierFor(0).key, "plankton");
+  assert.equal(tierFor(99.99).key, "plankton");
+  assert.equal(tierFor(100).key, "shrimp");
+  assert.equal(tierFor(195125).key, "dolphin");
+  assert.equal(tierFor(5e7).key, "humpback");
+  assert.equal(tierFor(5e7).next, null);
+  assert.equal(tierFor(150).next.name, "Crab");
+  assert.equal(TIERS.length, 9);
+});
+
+test("share tokens can't be edited", () => {
+  const tok = signShare({ a: "x.eth", t: "whale", v: 1 });
+  assert.deepEqual(readShare(tok), { a: "x.eth", t: "whale", v: 1 });
+  const [data, sig] = tok.split(".");
+  const forged = Buffer.from(JSON.stringify({ a: "x.eth", t: "humpback", v: 1e9 })).toString("base64url");
+  assert.equal(readShare(`${forged}.${sig}`), null);
+  assert.equal(readShare(`${data}.AAAA`), null);
+  assert.equal(readShare("garbage"), null);
+});
+
+test("live statement: totals, gas, spam and date range are right", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  try {
+    const s = await buildStatement(ME, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    // In: 1 ETH + 0.2 ETH internal at $2000 = $2400. Out: 0.5 ETH ($1000) + 250 USDC ($250) = $1250.
+    assert.equal(s.inUsd, 2400);
+    assert.equal(s.outUsd, 1250);
+    assert.equal(s.netUsd, 1150);
+    assert.equal(s.volumeUsd, 3650);
+    // Gas: (21000*2 + 50000*2) gwei = 0.000142 ETH at $2000 = $0.284
+    assert.equal(s.gasUsd, 0.28);
+    assert.equal(s.txCount, 2, "two transactions sent in range (incl. the failed one)");
+    assert.equal(s.unpriced, 1, "the scam airdrop is left out");
+    assert.equal(s.rows.some((r) => r.symbol === "CLAIM"), false);
+    assert.equal(s.rows.some((r) => r.hash === "0xa0"), false, "last year's transfer is outside the range");
+    assert.equal(s.topSenders[0].label, "alice.eth");
+    assert.equal(s.topRecipients[0].address, ALICE);
+    assert.equal(s.topRecipients[1].label, "Uniswap: Router");
+    assert.equal(s.topRecipients[1].contract, true);
+    assert.equal(s.topChain.name, "Base");
+    assert.equal(s.ens, "tester.eth");
+    // Holdings: 0.3 ETH * 3000 + 100 USDC, scam token excluded.
+    assert.equal(s.holdingsUsd, 1000);
+    assert.equal(s.holdings.length, 2);
+    assert.equal(s.tier.key, "crab");
+    assert.equal(s.onchainSince, OLD);
+    assert.ok(readShare(s.share));
+    assert.equal(readShare(s.share).t, "crab");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("bad addresses are refused with a clear message", async () => {
+  await assert.rejects(buildStatement("hello"), /isn.t a 0x/);
+  await assert.rejects(buildStatement(ME, { from: "2026-05-01", to: "2026-01-01" }), /start date is after/);
+});
+
+test("demo statement works offline", async () => {
+  const s = await buildStatement("demo", { now: Date.UTC(2026, 10, 30) });
+  assert.equal(s.source, "demo");
+  assert.ok(s.volumeUsd > 0);
+  assert.equal(s.months.length, 11);
+});
+
+test("card renders to a 1200x630 PNG and escapes names", async () => {
+  const png = await cardPng({ a: "<script>&\"x\"", t: "shark", v: 780000, x: 902, c: "Ethereum", g: 1900, b: ["og"], p: "2026" }, { site: "example.com" });
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  assert.equal(money(195125), "$195K");
+  assert.equal(money(3_400_000), "$3.4M");
+  assert.equal(money(4200), "$4,200");
+});
+
+test("Hyperliquid trading counts toward the tier, deposits count as money in", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  HL_FILLS = [
+    { coin: "BTC", px: "100000", sz: "1", side: "B", time: T * 1000, closedPnl: "0", fee: "20" },
+    { coin: "BTC", px: "101000", sz: "1", side: "A", time: T * 1000 + 1000, closedPnl: "1000", fee: "20" },
+  ];
+  try {
+    const s = await buildStatement(ME, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    assert.equal(s.trading.trades, 2);
+    assert.equal(s.trading.volumeUsd, 201000);
+    assert.equal(s.trading.realizedPnlUsd, 1000);
+    assert.equal(s.inUsd, 2900, "2400 onchain + 500 Hyperliquid deposit");
+    assert.equal(s.tierVolumeUsd, 2900 + 1250 + 201000);
+    assert.equal(s.tier.key, "dolphin");
+    assert.equal(s.protocols[0].name, "Hyperliquid");
+    assert.ok(s.holdingProtocols.some((p) => p.name === "Hyperliquid" && p.usd === 250));
+  } finally {
+    HL_FILLS = [];
+    globalThis.fetch = real;
+  }
+});
+
+test("BNB Chain via Ankr when a key is set", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  process.env.ANKR_API_KEY = "test";
+  try {
+    const s = await buildStatement(ME, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    const bnb = s.chains.find((c) => c.key === "bnb");
+    assert.equal(bnb.inUsd, 600, "1 BNB in at $600");
+    assert.ok(s.holdings.some((h) => h.chain === "bnb" && h.usd === 300));
+    assert.equal(s.chainsOff.includes("BNB Chain"), false);
+  } finally {
+    delete process.env.ANKR_API_KEY;
+    globalThis.fetch = real;
+  }
+});
+
+test("protocols are recognised from tokens and contracts", () => {
+  assert.equal(protocolForToken("aBasUSDC", "Aave Base USDC"), "Aave");
+  assert.equal(protocolForToken("wstETH", "Wrapped liquid staked Ether 2.0"), "Lido");
+  assert.equal(protocolForToken("PT-sUSDE-27MAR2026", ""), "Pendle");
+  assert.equal(protocolForToken("MOONCAT", "Moon Cat"), null);
+  assert.equal(protocolForToken("USDC", "USD Coin"), null);
+  assert.equal(protocolForContract({ name: "UniversalRouter" }), "Uniswap");
+  assert.equal(protocolForContract({ name: "InitializableImmutableAdminUpgradeabilityProxy", implementations: ["PoolInstance"] }), "Aave");
+  assert.equal(protocolForContract({ name: "SpokePool" }), "Across");
+  assert.equal(protocolForContract({ name: "Gnosis Safe Proxy" }), "Safe");
+  assert.equal(protocolForContract({ name: "MyToken" }), null);
+});
+
+test("referrals: real wallets only, once each, never yourself", async () => {
+  const base = { source: "live", tierVolumeUsd: 500, txCount: 5 };
+  const R = "0x9999999999999999999999999999999999999999";
+  assert.equal(await recordReferral({ ...base, address: "0x0000000000000000000000000000000000000a01" }, R, { id: "v1", net: "n1" }), true);
+  assert.equal(await recordReferral({ ...base, address: "0x0000000000000000000000000000000000000a01" }, R, { id: "v2", net: "n1" }), false, "same wallet twice");
+  assert.equal(await recordReferral({ ...base, address: "0x0000000000000000000000000000000000000a02" }, R, { id: "v1", net: "n1" }), false, "same visitor twice");
+  assert.equal(await recordReferral({ ...base, address: R }, R, { id: "v3", net: "n1" }), false, "self-referral");
+  assert.equal(await recordReferral({ ...base, tierVolumeUsd: 5, address: "0x0000000000000000000000000000000000000a03" }, R, { id: "v4", net: "n1" }), false, "empty wallet");
+  assert.equal(await recordReferral({ ...base, source: "demo", address: "0x0000000000000000000000000000000000000a04" }, R, { id: "v5", net: "n1" }), false, "demo");
+  assert.equal(await referralCount(R), 1);
+});
+
+test("leaderboard: join with a signed statement, ranked by volume", async () => {
+  const y = String(new Date().getUTCFullYear());
+  const a = signShare({ w: "0x00000000000000000000000000000000000000b1", a: "small.eth", t: "crab", v: 4000, x: 10, c: "Base", g: 1, b: [], p: y });
+  const b = signShare({ w: "0x00000000000000000000000000000000000000b2", a: "big.eth", t: "whale", v: 2_000_000, x: 900, c: "Ethereum", g: 1, b: [], p: y });
+  await joinBoard(a);
+  const r = await joinBoard(b);
+  assert.equal(r.rank, 1);
+  const lb = await leaderboard();
+  assert.deepEqual(lb.volume.slice(0, 2).map((x) => x.name), ["big.eth", "small.eth"]);
+  await assert.rejects(joinBoard(`${a}x`), /invalid/);
+  await assert.rejects(joinBoard(signShare({ w: "0x00000000000000000000000000000000000000b3", t: "crab", v: 1, p: "2025" })), /full-year/);
+  await assert.rejects(joinBoard(signShare({ w: "0x00000000000000000000000000000000000000b4", t: "crab", v: 1, p: y, demo: 1 })), /demo/);
+});
+
+test("combined wallets: own transfers aren't money in/out, shared txs count once", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  MULTI = true;
+  try {
+    const s = await buildStatement(`${ME}, ${ME2}`, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    // ME's 2400 in + Alice's 1 ETH to ME2 ($2000). The 0.5 ETH from ME2 to ME is a self transfer.
+    assert.equal(s.inUsd, 4400);
+    assert.equal(s.outUsd, 1250);
+    assert.equal(s.selfUsd, 1000);
+    assert.equal(s.rows.filter((r) => r.hash === "0xab").length, 1, "seen by both wallets, counted once");
+    assert.equal(s.addresses.length, 2);
+    assert.equal(s.wallets.find((w) => w.address === ME2).inUsd, 2000);
+    assert.match(s.displayName, /\+1 wallet$/);
+    assert.equal(readShare(s.share).n, 2);
+    await assert.rejects(buildStatement(`${ME}, nope`), /isn't a 0x/);
+    const viaEns = await buildStatement(`tester.eth, ${ME2}`, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    assert.equal(viaEns.address, ME, "ENS name resolved to its address");
+    await assert.rejects(buildStatement("nobody-here.eth"), /Couldn't find the wallet/);
+    await assert.rejects(buildStatement(Array.from({ length: 6 }, (_, i) => `0x${String(i).repeat(40)}`)), /up to 5/);
+  } finally {
+    MULTI = false;
+    globalThis.fetch = real;
+  }
+});
+
+test("memecoins are valued from the trade; scam airdrops stay out", () => {
+  const W = "0x1111111111111111111111111111111111111111", R = "0xb0b0000000000000000000000000000000000009";
+  const ETH = { id: "coingecko:ethereum", symbol: "ETH" }, MEME = { id: "base:0xmeme", symbol: "MEME" }, SCAM = { id: "base:0xscam", symbol: "FREE" };
+  const t = Date.UTC(2026, 3, 1) / 1000;
+  const moves = [
+    { chain: "base", hash: "0x1", ts: t, from: W, to: R, dir: "out", amount: 0.5, asset: ETH },        // buy: pay 0.5 ETH
+    { chain: "base", hash: "0x1", ts: t, from: R, to: W, dir: "in", amount: 1_000_000, asset: MEME },  // get 1M MEME
+    { chain: "base", hash: "0x2", ts: t + 86400, from: W, to: R, dir: "out", amount: 500_000, asset: MEME }, // sell half
+    { chain: "base", hash: "0x2", ts: t + 86400, from: R, to: W, dir: "in", amount: 2, asset: ETH },        // for 2 ETH
+    { chain: "base", hash: "0x3", ts: t + 99, from: W, to: "0xfeed000000000000000000000000000000000001", dir: "out", amount: 100_000, asset: MEME }, // gift: no trade, uses the trade price
+    { chain: "base", hash: "0x4", ts: t, from: "0x5ca0000000000000000000000000000000000001", to: W, dir: "in", amount: 9e9, asset: SCAM }, // airdrop
+  ];
+  const chains = [{ chain: "base", moves, gas: [], calls: [], nfts: [], sent: 2, since: null, partial: false }];
+  const s = compute(W, { from: t - 10, to: t + 9e5 }, chains, [], (id) => (id === ETH.id ? 2000 : null));
+  assert.equal(s.unpriced, 1, "only the airdrop is unpriced");
+  assert.equal(s.memecoins.tokens, 1);
+  assert.equal(s.memecoins.boughtUsd, 1000);
+  assert.equal(s.memecoins.soldUsd, 4000 + 100, "sale ($4,000) + gift valued at the buy price ($100)");
+  assert.equal(s.memecoins.best.symbol, "MEME");
+  assert.equal(s.inUsd, 4000 + 1000, "2 ETH + the MEME received");
+});
+
+test("NFTs: buys, sales and mints take their value from the payment in the same tx", () => {
+  const W = "0x1111111111111111111111111111111111111111", SEA = "0x5ea9000000000000000000000000000000000001", Z = "0x0000000000000000000000000000000000000000";
+  const ETH = { id: "coingecko:ethereum", symbol: "ETH" };
+  const t = Date.UTC(2026, 3, 1) / 1000;
+  const nft = (hash, from, to, dir, id, name = "Pudgy Penguins") => ({ chain: "ethereum", hash, ts: t, from, to, dir, contract: `0x${name.length}`, name, tokenId: id, qty: 1, std: "ERC-721" });
+  const chains = [{
+    chain: "ethereum",
+    moves: [
+      { chain: "ethereum", hash: "0xa", ts: t, from: W, to: SEA, dir: "out", amount: 10, asset: ETH },
+      { chain: "ethereum", hash: "0xb", ts: t, from: SEA, to: W, dir: "in", amount: 12, asset: ETH },
+      { chain: "ethereum", hash: "0xc", ts: t, from: W, to: "0xmint", dir: "out", amount: 0.1, asset: ETH },
+    ],
+    gas: [{ chain: "ethereum", hash: "0xa", ts: t, amount: 0, asset: ETH }, { chain: "ethereum", hash: "0xc", ts: t, amount: 0, asset: ETH }],
+    calls: [],
+    nfts: [
+      nft("0xa", "0xseller", W, "in", "1"), nft("0xb", W, "0xbuyer", "out", "1"),
+      nft("0xc", Z, W, "in", "7", "Mint Club"), nft("0xc", Z, W, "in", "8", "Mint Club"),
+      nft("0xd", Z, W, "in", "9", "Visit claim-rewards.xyz"), nft("0xe", Z, W, "in", "5", "Free Gift"),
+    ],
+    sent: 2, since: null, partial: false,
+  }];
+  const s = compute(W, { from: t - 10, to: t + 10 }, chains, [], () => 3000);
+  assert.equal(s.nfts.bought, 1);
+  assert.equal(s.nfts.spentUsd, 30000);
+  assert.equal(s.nfts.sold, 1);
+  assert.equal(s.nfts.earnedUsd, 36000);
+  assert.equal(s.nfts.minted, 2, "two mints in one tx you sent");
+  assert.equal(s.nfts.mintUsd, 300);
+  assert.equal(s.nfts.received, 1, "free NFT you didn't mint yourself; the scam one is ignored");
+  assert.equal(s.nfts.bestFlip.name, "Pudgy Penguins");
+  assert.equal(s.nfts.bestFlip.netUsd, 6000);
+});
+
+test("OpenSea key values held NFTs at floor; without it they stay unvalued", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  const opts = { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) };
+  try {
+    const plain = await buildStatement(ME, opts);
+    assert.equal(plain.nfts.held.count, 2, "2 Pudgies held, spam NFT skipped");
+    assert.equal(plain.nfts.held.valueUsd, 0);
+    assert.equal(plain.nftFloors, false);
+    process.env.OPENSEA_API_KEY = "os-test";
+    const s = await buildStatement(ME, opts);
+    // 2 x 10 ETH floor x $3,000 (today's ETH price in the fake price feed)
+    assert.equal(s.nfts.held.valueUsd, 60000);
+    assert.equal(s.holdingsUsd, plain.holdingsUsd + 60000, "held NFTs count toward the current balance");
+    assert.ok(s.holdingProtocols.some((p) => p.name === "NFTs (at floor)" && p.usd === 60000));
+  } finally {
+    delete process.env.OPENSEA_API_KEY;
+    globalThis.fetch = real;
+  }
+});
+
+test("trending coins get official CoinGecko icons, biggest token per ticker, safe URLs only", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (url) => {
+    const u = new URL(url);
+    assert.equal(u.host, "api.coingecko.com");
+    return Promise.resolve(new Response(JSON.stringify([
+      { symbol: "pengu", name: "Pudgy Penguins", image: "https://coin-images.coingecko.com/coins/images/1/large/pengu.png", market_cap: 500 },
+      { symbol: "pengu", name: "Fake Pengu", image: "https://coin-images.coingecko.com/coins/images/2/large/fake.png", market_cap: 1 },
+      { symbol: "btc", name: "Bitcoin", image: "javascript:alert(1)", market_cap: 9 },
+    ]), { status: 200 }));
+  };
+  try {
+    const list = await trendingCoins();
+    assert.equal(list.length, TRENDING_2026.length);
+    const pengu = list.find((c) => c.symbol === "PENGU");
+    assert.equal(pengu.name, "Pudgy Penguins");
+    assert.match(pengu.image, /pengu\.png$/);
+    assert.equal(list.find((c) => c.symbol === "BTC").image, null, "unsafe icon URL dropped");
+    assert.equal(list.find((c) => c.symbol === "TAO").image, null, "missing icon falls back to the ticker");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("NFT gallery: images made safe, spam hidden, floors attached", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  process.env.OPENSEA_API_KEY = "os-test";
+  try {
+    const s = await buildStatement(ME, { from: "2026-01-01", to: "2026-12-31", now: Date.UTC(2026, 10, 30) });
+    // OpenSea's account endpoint isn't faked, so it falls back to Blockscout's list.
+    const names = s.nftGallery.map((g) => g.name);
+    assert.deepEqual(names.sort(), ["Bad link", "Pudgy #42"]);
+    const pudgy = s.nftGallery.find((g) => g.name === "Pudgy #42");
+    assert.equal(pudgy.image, "https://ipfs.io/ipfs/QmPudgy42");
+    assert.equal(pudgy.floorUsd, 30000);
+    assert.match(pudgy.link, /^https:\/\/opensea\.io\/assets\/base\//);
+    assert.equal(s.nftGallery.find((g) => g.name === "Bad link").image, null, "javascript: link dropped");
+  } finally {
+    delete process.env.OPENSEA_API_KEY;
+    globalThis.fetch = real;
+  }
+});

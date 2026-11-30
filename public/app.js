@@ -1,0 +1,487 @@
+import { burst, burstAt, countUp, isCalm, pixelAvatar, reveal, setCalm, setReading, startScene, tilt } from "./fx.js";
+
+// Onchain Statement page. Every name, symbol and label from the chain goes in with textContent: token names are attacker-controlled.
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+const EMOJI = { plankton: "🦠", shrimp: "🦐", crab: "🦀", octopus: "🐙", fish: "🐠", dolphin: "🐬", shark: "🦈", whale: "🐳", humpback: "🐋👑" };
+const usd = (n, compact = false) => {
+  if (n == null) return "—";
+  if (compact && Math.abs(n) >= 10000) return `${n < 0 ? "-" : ""}$${Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(Math.abs(n))}`;
+  return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+// Whole dollars, compact above $10K: for narrow tables with several money columns.
+const usd0 = (n) => (Math.abs(n) >= 10000 ? usd(n, true) : `${n < 0 ? "-" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`);
+const signed0 = (n) => `${n >= 0 ? "+" : ""}${usd0(n)}`;
+const amt = (n) => Number(n).toLocaleString("en-US", { maximumSignificantDigits: 6 });
+const short = (a) => (a && a.startsWith("0x") ? `${a.slice(0, 6)}…${a.slice(-4)}` : a ?? "");
+const date = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+const isAddr = (s) => /^0x[0-9a-fA-F]{40}$/.test(s ?? "");
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
+
+startScene();
+tilt(document.getElementById("card-wrap"));
+
+// Calm mode switch (remembered in this browser).
+const calmBtn = document.getElementById("calm-toggle");
+const syncCalm = () => {
+  calmBtn.setAttribute("aria-pressed", String(isCalm()));
+  calmBtn.textContent = isCalm() ? "✨ Animations on" : "🌊 Calm mode";
+};
+calmBtn.addEventListener("click", () => { setCalm(!isCalm()); syncCalm(); });
+syncCalm();
+
+// While the statement itself is on screen, the ocean slows and dims.
+new IntersectionObserver((entries) => {
+  for (const e of entries) setReading(e.isIntersecting && e.intersectionRatio > 0.12);
+}, { threshold: [0, 0.12, 0.3] }).observe(document.getElementById("paper"));
+
+const today = new Date();
+$("from").value = `${today.getFullYear()}-01-01`;
+$("to").value = today.toISOString().slice(0, 10);
+
+// Whoever's link brought you here gets the referral (first link wins).
+const qs = new URLSearchParams(location.search);
+if (isAddr(qs.get("ref")) && !store.get("os_ref")) store.set("os_ref", qs.get("ref").toLowerCase());
+
+const LOADING = ["Diving into Ethereum…", "Counting your Base receipts…", "Checking Arbitrum, Optimism and BNB…", "Reading your Hyperliquid trades…", "Pricing every transfer on the day it happened…", "Asking the whales for directions…", "Stamping your statement…"];
+let loadingTimer;
+let current = null;
+
+async function run(address, from, to) {
+  $("error").hidden = true;
+  $("result").hidden = true;
+  $("loading").hidden = false;
+  $("go").disabled = true;
+  let i = 0;
+  $("loading-text").textContent = LOADING[0];
+  loadingTimer = setInterval(() => ($("loading-text").textContent = LOADING[++i % LOADING.length]), 2200);
+  const params = new URLSearchParams({ address, from, to });
+  history.replaceState(null, "", `/?${params}`);
+  const ref = store.get("os_ref");
+  if (ref) params.set("ref", ref);
+  try {
+    const res = await fetch(`/api/statement?${params}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Something went wrong");
+    render(data);
+  } catch (e) {
+    $("error").textContent = e.message === "Failed to fetch" ? "Couldn't reach the server. Is it running?" : e.message;
+    $("error").hidden = false;
+  } finally {
+    clearInterval(loadingTimer);
+    $("loading").hidden = true;
+    $("go").disabled = false;
+  }
+}
+
+// Several wallets can be combined into one statement.
+const MAX_WALLETS = 5;
+const walletInputs = () => [...document.querySelectorAll("#wallets .wallet")];
+function addWalletRow(value = "") {
+  if (walletInputs().length >= MAX_WALLETS) return;
+  const row = el("div", "wallet-row");
+  const input = el("input", "wallet");
+  input.placeholder = "Another 0x… wallet or ENS name";
+  input.spellcheck = false;
+  input.value = value;
+  const rm = el("button", "rm", "×");
+  rm.type = "button";
+  rm.title = "Remove this wallet";
+  rm.onclick = () => { row.remove(); syncAdd(); };
+  row.append(input, rm);
+  $("wallets").append(row);
+  syncAdd();
+  if (!value) input.focus();
+}
+const syncAdd = () => ($("add-wallet").hidden = walletInputs().length >= MAX_WALLETS);
+$("add-wallet").addEventListener("click", () => addWalletRow());
+const gatherWallets = () => [...new Set(walletInputs().flatMap((i) => i.value.split(/[\s,;]+/)).map((x) => x.trim()).filter(Boolean))].join(",");
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  run(gatherWallets(), $("from").value, $("to").value);
+});
+$("demo").addEventListener("click", (e) => {
+  e.preventDefault();
+  $("address").value = "demo";
+  run("demo", $("from").value, $("to").value);
+});
+$("print").addEventListener("click", () => window.print());
+
+async function join(silent = false) {
+  if (!current) return;
+  if (current.source === "demo") {
+    if (!silent) $("join-msg").textContent = "The demo wallet can't join. Paste a real wallet.";
+    return;
+  }
+  try {
+    const res = await fetch("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ share: current.share }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    $("join-msg").textContent = data.rank ? `You're #${data.rank} on the Biggest Fish board 🎉` : "You're on the board!";
+    if (!silent) burstAt($("join"), { count: 90 });
+    $("join").textContent = "✓ On the board";
+    loadBoard();
+  } catch (e) {
+    if (!silent) $("join-msg").textContent = e.message || "Couldn't join right now.";
+  }
+}
+$("join").addEventListener("click", () => join(false));
+
+const table = (rows, empty) => (rows.length ? rows : [(() => {
+  const tr = el("tr");
+  tr.append(el("td", "muted", empty));
+  return tr;
+})()]);
+
+function bars(rows, valueOf, labelOf) {
+  const max = Math.max(1, ...rows.map(valueOf));
+  return rows.map((r) => {
+    const row = el("div", "bar-row");
+    const track = el("div", "bar-track");
+    const fill = el("div", "bar-fill");
+    fill.style.width = `${(valueOf(r) / max) * 100}%`;
+    track.append(fill);
+    row.append(el("span", null, r.name), track, el("span", "v", labelOf(r)));
+    return row;
+  });
+}
+
+function render(s) {
+  current = s;
+  const who = (a) => s.labels?.[a] || short(a);
+  const live = s.source === "live";
+
+  // Card, sharing, referral
+  const shareUrl = `${location.origin}/s/${encodeURIComponent(s.share)}${live ? `?ref=${s.address}` : ""}`;
+  const cardUrl = `/api/card?d=${encodeURIComponent(s.share)}`;
+  $("card").src = cardUrl;
+  $("download").href = cardUrl;
+  $("tier-name").textContent = s.tier.name;
+  $("tier-creature").src = `/creatures/${s.tier.key}.svg`;
+  $("tier-creature").alt = s.tier.name;
+  $("tier-creature").onclick = (e) => burstAt(e.currentTarget, { count: 80 });
+  $("tier-line").textContent = s.tier.line;
+  $("tier-fill").style.width = `${(s.tier.level / s.tier.of) * 100}%`;
+  $("tier-next").textContent = s.tier.next ? `Level ${s.tier.level} of ${s.tier.of}. ${usd(s.tier.next.needUsd, true)} more volume to become a ${s.tier.next.name}.` : `Level ${s.tier.level} of ${s.tier.of}. The top of the ocean food chain.`;
+  const trades = s.trading?.trades ? ` · ${s.trading.trades.toLocaleString()} trades on Hyperliquid` : "";
+  const tweet = `My Onchain Wrapped${s.periodLabel.length === 4 ? ` ${s.periodLabel}` : ""}: ${s.addresses.length > 1 ? `across ${s.addresses.length} wallets, I'm` : "I'm"} a ${s.tier.name} ${EMOJI[s.tier.key] ?? ""}\n\n${usd(s.tierVolumeUsd, true)} volume · ${s.txCount.toLocaleString()} txns${trades} · lived on ${s.topChain?.name ?? "the chain"}\n\nGet your wallet's statement 👇 #OnchainWrapped`;
+  $("share-x").href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweet)}&url=${encodeURIComponent(shareUrl)}`;
+  $("share-x").onclick = (e) => { burstAt(e.currentTarget, { count: 50, power: 9 }); join(true); };
+  $("download").onclick = () => join(true);
+  $("copy").onclick = async () => {
+    await navigator.clipboard.writeText(shareUrl).catch(() => {});
+    $("copy").textContent = "Copied!";
+    setTimeout(() => ($("copy").textContent = "Copy link"), 1500);
+    join(true);
+  };
+  $("join").textContent = "🐋 Join the Biggest Fish board";
+  $("join-msg").textContent = "";
+  $("ref-box").hidden = !live;
+  $("ref-link").value = `${location.origin}/?ref=${s.address}`;
+  $("ref-copy").onclick = async () => {
+    await navigator.clipboard.writeText($("ref-link").value).catch(() => {});
+    $("ref-copy").textContent = "Copied!";
+    setTimeout(() => ($("ref-copy").textContent = "Copy"), 1500);
+  };
+  $("ref-count").textContent = s.referrals == null ? "" : s.referrals ? `${s.referrals} wallet${s.referrals === 1 ? "" : "s"} joined through your link this year.` : "Share it: every new wallet that checks its statement through your link counts for you.";
+  $("badges").replaceChildren(...s.badgeList.map((b, i) => {
+    const e = el("span", "badge", b.name);
+    e.style.setProperty("--i", i);
+    e.append(el("small", null, b.line));
+    return e;
+  }));
+
+  // Statement header
+  $("stamp").textContent = `Certified ${s.tier.name}`;
+  $("m-account").textContent = s.addresses.length > 1 ? `${s.addresses.length} wallets: ${s.wallets.map((w) => w.name).join(", ")}` : s.ens ? `${s.ens} · ${short(s.address)}` : s.address;
+  $("wallets-wrap").hidden = s.addresses.length < 2;
+  if (s.addresses.length > 1) {
+    const head = el("tr");
+    ["Wallet", "Money in", "Money out", "Trading", "Balance"].forEach((h, i) => head.append(el("td", i ? "num muted" : "muted", h)));
+    $("wallet-table").replaceChildren(head, ...s.wallets.map((w, i) => {
+      const tr = el("tr");
+      const td = el("td", "who", `${i + 1}. ${w.name}`);
+      if (w.name !== short(w.address)) td.append(el("small", null, short(w.address)));
+      tr.append(td, el("td", "num", usd0(w.inUsd)), el("td", "num", usd0(w.outUsd)), el("td", "num", w.tradingUsd ? usd0(w.tradingUsd) : "—"), el("td", "num", usd0(w.balanceUsd)));
+      return tr;
+    }));
+    $("self-note").textContent = s.selfUsd ? `${usd(s.selfUsd)} moved between these wallets. That's you paying yourself, so it isn't counted as money in or out.` : "";
+  }
+  $("m-period").textContent = `${date(s.from)} – ${date(s.to)}`;
+  $("m-date").textContent = date(Date.now() / 1000);
+  $("m-ref").textContent = `OS-${s.periodLabel.slice(0, 4)}-${s.address.slice(2, 6).toUpperCase()}-${s.address.slice(-4).toUpperCase()}`;
+
+  countUp($("s-in"), s.inUsd, (v) => usd(v));
+  countUp($("s-out"), s.outUsd, (v) => usd(v));
+  countUp($("s-net"), s.netUsd, (v) => (v >= 0 ? "+" : "") + usd(v));
+  countUp($("s-bal"), s.holdingsUsd, (v) => usd(v));
+
+  const kv = [
+    ["Money moved (in + out)", usd(s.volumeUsd)],
+    ...(s.trading ? [["Hyperliquid trading volume", usd(s.trading.volumeUsd)], ["Total volume (sets your tier)", usd(s.tierVolumeUsd)]] : []),
+    ["Transactions you sent", s.txCount.toLocaleString()],
+    ["Transfers received / sent", `${s.transfersIn.toLocaleString()} / ${s.transfersOut.toLocaleString()}`],
+    ["Gas paid", usd(s.gasUsd)],
+    ["Different wallets & apps you dealt with", s.counterparties.toLocaleString()],
+    ["Most used chain", s.topChain?.name ?? "—"],
+    ["Favourite protocol", s.topProtocol ?? "—"],
+    ["Most moved token", s.topToken ?? "—"],
+    ["Days active", s.activeDays.toLocaleString()],
+    ["Busiest day", s.busiestDay ? `${date(Date.parse(s.busiestDay.date) / 1000)} (${s.busiestDay.count} moves)` : "—"],
+    ["Onchain since", s.onchainSince ? date(s.onchainSince) : "—"],
+  ];
+  $("kv").replaceChildren(...kv.map(([k, v]) => {
+    const tr = el("tr");
+    tr.append(el("td", null, k), el("td", null, v));
+    return tr;
+  }));
+
+  const people = (rows, empty) => table(rows.map((x) => {
+    const tr = el("tr");
+    const td = el("td", "who", x.label || short(x.address));
+    if (x.contract) td.append(el("span", "tag", "app"));
+    if (x.label && x.address.startsWith("0x")) td.append(el("small", null, short(x.address)));
+    tr.append(td, el("td", "num", `${x.count}×`), el("td", "num", usd(x.usd)));
+    return tr;
+  }), empty);
+  $("senders").replaceChildren(...people(s.topSenders, "Nothing received in this period."));
+  $("recipients").replaceChildren(...people(s.topRecipients, "Nothing sent in this period."));
+
+  const activeChains = s.chains.filter((c) => c.activity > 0);
+  $("chains").replaceChildren(...(activeChains.length ? bars(activeChains, (c) => c.activity, (c) => `${c.activity.toLocaleString()} ${c.key === "hypercore" ? "moves & trades" : "moves"}`) : [el("p", "muted", "No activity in this period.")]));
+
+  $("protocols").replaceChildren(...table(s.protocols.map((p) => {
+    const tr = el("tr");
+    const td = el("td", "who", p.name);
+    td.append(el("small", null, p.chains.join(", ")));
+    tr.append(td, el("td", "num", `${p.interactions.toLocaleString()}×`), el("td", "num", p.volumeUsd ? usd(p.volumeUsd, true) : "—"));
+    return tr;
+  }), "No known protocols spotted in this period."));
+
+  $("where-proto").replaceChildren(...(s.holdingProtocols.length ? bars(s.holdingProtocols, (p) => p.usd, (p) => (p.usd ? usd(p.usd) : "") + (p.unpriced ? `${p.usd ? " + " : ""}${p.unpriced} unpriced` : "")) : [el("p", "muted", "Nothing priced in this wallet right now.")]));
+  $("where").replaceChildren(...(s.holdingChains.length ? bars(s.holdingChains, (c) => c.usd, (c) => usd(c.usd)) : [el("p", "muted", "—")]));
+  $("holdings").replaceChildren(...s.holdings.slice(0, 12).map((h) => {
+    const tr = el("tr");
+    const td = el("td", null, `${h.symbol} · ${h.chainName}`);
+    if (h.protocol) td.append(el("span", "tag", h.protocol));
+    tr.append(td, el("td", "num", h.nft ? `${h.amount} position${h.amount === 1 ? "" : "s"}` : amt(h.amount)), el("td", "num", h.usd == null ? "not priced" : usd(h.usd)));
+    return tr;
+  }));
+
+  // Hyperliquid trading
+  $("trading-wrap").hidden = !s.trading;
+  if (s.trading) {
+    const t = s.trading;
+    const cards = [
+      ["Trading volume", usd(t.volumeUsd, true), `${t.trades.toLocaleString()} trades over ${t.tradeDays} days`],
+      ["Realized PnL", `${t.realizedPnlUsd >= 0 ? "+" : ""}${usd(t.realizedPnlUsd)}`, t.winRate == null ? "" : `${Math.round(t.winRate * 100)}% of closing trades in profit`],
+      ["Fees paid", usd(t.feesUsd), t.volumeUsd ? `${((t.feesUsd / t.volumeUsd) * 100).toFixed(3)}% of volume` : ""],
+    ];
+    if (t.biggestTrade) cards.push(["Biggest trade", usd(t.biggestTrade.usd, true), `${t.biggestTrade.side} ${t.biggestTrade.coin}, ${date(t.biggestTrade.ts)}`]);
+    $("trading").replaceChildren(...cards.map(([k, v, d], i) => {
+      const c = el("div", "hl-card");
+      const b = el("b", i === 1 ? (t.realizedPnlUsd >= 0 ? "pnl-pos" : "pnl-neg") : null, v);
+      c.append(el("span", null, k), b, el("p", null, d));
+      return c;
+    }));
+    $("trading-coins").textContent = t.topCoins.length ? `Most traded: ${t.topCoins.map((c) => `${c.coin} (${usd(c.usd, true)})`).join(", ")}` : "";
+  }
+
+  // Memecoins & small tokens
+  const signed = (n) => `${n >= 0 ? "+" : ""}${usd(n)}`;
+  const card = ([k, v, d, cls]) => {
+    const c = el("div", "hl-card");
+    c.append(el("span", null, k), el("b", cls ?? null, v), el("p", null, d ?? ""));
+    return c;
+  };
+  const headRow = (cols) => {
+    const tr = el("tr");
+    cols.forEach((h, i) => tr.append(el("td", i ? "num muted" : "muted", h)));
+    return tr;
+  };
+  const mc = s.memecoins;
+  $("memes-wrap").hidden = !mc;
+  if (mc) {
+    $("memes").replaceChildren(...[
+      ["Memecoins traded", String(mc.tokens), `${mc.trades} buys and sells${s.bots?.length ? ` · via ${s.bots.join(", ")}` : ""}`],
+      ["Net (sold − bought)", signed(mc.netUsd), `${usd(mc.boughtUsd, true)} in, ${usd(mc.soldUsd, true)} out`, mc.netUsd >= 0 ? "pnl-pos" : "pnl-neg"],
+      ["Wins / losses", `${mc.winners} / ${mc.losers}`, "coins you both bought and sold"],
+      ...(mc.best && mc.best.netUsd > 0 ? [["Best play", `${mc.best.symbol} ${mc.best.multiple ? `${mc.best.multiple.toFixed(1)}x` : ""}`, `${signed(mc.best.netUsd)} on ${mc.best.chain}`, "pnl-pos"]] : []),
+      ...(mc.worst && mc.worst.netUsd < 0 ? [["Worst play", mc.worst.symbol, `${signed(mc.worst.netUsd)} on ${mc.worst.chain}`, "pnl-neg"]] : []),
+    ].map(card));
+    $("meme-table").replaceChildren(headRow(["Token", "Bought", "Sold", "Net"]), ...mc.list.map((t) => {
+      const tr = el("tr");
+      const td = el("td", "who", t.symbol);
+      td.append(el("small", null, `${t.chain} · ${t.buys} buy${t.buys === 1 ? "" : "s"}, ${t.sells} sell${t.sells === 1 ? "" : "s"}`));
+      tr.append(td, el("td", "num", usd0(t.boughtUsd)), el("td", "num", usd0(t.soldUsd)), el("td", `num ${t.netUsd >= 0 ? "pnl-pos" : "pnl-neg"}`, signed0(t.netUsd)));
+      return tr;
+    }));
+    $("memes-note").textContent = "These tokens have no price feed, so each is valued by what was paid or received for it in the same trade. Coins you still hold aren't counted as sold, so their net looks lower than it may be.";
+  }
+
+  // NFTs
+  const n = s.nfts;
+  $("nfts-wrap").hidden = !n && !s.nftGallery?.length;
+  // Gallery of the NFTs held now. Images come from the NFTs themselves; if one won't load we draw pixel art.
+  const seedOf = (str) => [...String(str)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  $("nft-gallery").replaceChildren(...(s.nftGallery ?? []).map((g, i) => {
+    const card = el(g.link ? "a" : "div", "nft-card");
+    if (g.link) { card.href = g.link; card.target = "_blank"; card.rel = "noopener noreferrer"; }
+    card.style.setProperty("--i", i);
+    const frame = el("div", "nft-img");
+    const fallback = () => frame.replaceChildren(pixelAvatar(seedOf(`${g.collection}${g.tokenId}`)));
+    if (g.image) {
+      const img = el("img");
+      img.loading = "lazy";
+      img.referrerPolicy = "no-referrer";
+      img.alt = g.name;
+      img.onerror = fallback;
+      img.src = g.image;
+      frame.append(img);
+    } else fallback();
+    const meta = el("div", "nft-meta");
+    meta.append(el("b", null, g.name), el("small", null, `${g.collection} · ${g.chain}`));
+    if (g.floor) meta.append(el("span", "nft-floor", `Floor ${amt(g.floor)} ${g.floorSymbol}${g.floorUsd ? ` · ${usd0(g.floorUsd)}` : ""}`));
+    card.append(frame, meta);
+    return card;
+  }));
+  if (n) {
+    $("nft-cards").replaceChildren(...[
+      ["Bought", String(n.bought), `${usd(n.spentUsd, true)} spent`],
+      ["Sold", String(n.sold), `${usd(n.earnedUsd, true)} earned`],
+      ["Minted", String(n.minted), n.mintUsd ? `${usd(n.mintUsd)} in mint costs` : "all free mints"],
+      ["Net (earned − spent)", signed(n.netUsd), n.held.valueUsd ? `plus ~${usd(n.held.valueUsd, true)} still held at floor` : "NFTs you still hold aren't valued", n.netUsd >= 0 ? "pnl-pos" : "pnl-neg"],
+      ...(n.bestFlip ? [["Best flip", n.bestFlip.name, `${signed(n.bestFlip.netUsd)} on ${n.bestFlip.chain}`, "pnl-pos"]] : []),
+      n.held.valueUsd
+        ? ["Held now (at floor)", usd(n.held.valueUsd, true), `${n.held.count} NFT${n.held.count === 1 ? "" : "s"} across ${n.held.collections} collection${n.held.collections === 1 ? "" : "s"}`]
+        : ["Held now", String(n.held.count), `across ${n.held.collections} collection${n.held.collections === 1 ? "" : "s"}`],
+    ].map(card));
+    $("nft-table").replaceChildren(...(n.collections.length ? [headRow(["Collection", "Spent", "Earned", "Net"]), ...n.collections.map((c) => {
+      const tr = el("tr");
+      const td = el("td", "who", c.name);
+      td.append(el("small", null, `${c.chain} · ${[c.bought && `${c.bought} bought`, c.minted && `${c.minted} minted`, c.sold && `${c.sold} sold`].filter(Boolean).join(", ")}`));
+      tr.append(td, el("td", "num", usd0(c.spentUsd)), el("td", "num", usd0(c.earnedUsd)), el("td", `num ${c.netUsd >= 0 ? "pnl-pos" : "pnl-neg"}`, signed0(c.netUsd)));
+      return tr;
+    })] : []));
+    $("nft-held").textContent = [
+      n.held.top.length ? `Holding: ${n.held.top.map((c) => `${c.name}${c.count > 1 ? ` ×${c.count}` : ""}${c.floor ? ` (floor ${amt(c.floor)} ${c.floorSymbol})` : ""}`).join(", ")}.` : "",
+      n.held.count && !s.nftFloors ? "Floor prices aren't switched on for this site, so held NFTs aren't valued." : n.held.count && n.held.priced < n.held.collections ? "Collections with no floor price on OpenSea aren't valued." : "",
+      n.received ? `${n.received} NFT${n.received === 1 ? " was" : "s were"} sent to you for free.` : "",
+      "Spam NFT airdrops are left out.",
+    ].filter(Boolean).join(" ");
+  }
+
+  // Months
+  const max = Math.max(1, ...s.months.flatMap((m) => [m.inUsd, m.outUsd]));
+  const months = $("months");
+  months.style.setProperty("--n", s.months.length);
+  months.replaceChildren(...s.months.map((m) => {
+    const col = el("div", "month");
+    col.title = `${m.month}: in ${usd(m.inUsd)}, out ${usd(m.outUsd)}`;
+    const i = el("i", "in"), o = el("i", "out");
+    i.style.height = `${(m.inUsd / max) * 100}%`;
+    o.style.height = `${(m.outUsd / max) * 100}%`;
+    col.append(i, o);
+    return col;
+  }));
+  const ml = el("div", "month-labels");
+  ml.style.setProperty("--n", s.months.length);
+  ml.append(...s.months.map((m) => el("span", null, new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" }))));
+  if (months.nextElementSibling?.classList.contains("month-labels")) months.nextElementSibling.remove();
+  months.after(ml);
+
+  // Highlights
+  const hl = [];
+  if (s.biggestIn) hl.push(["Biggest money in", usd(s.biggestIn.usd), `${amt(s.biggestIn.amount)} ${s.biggestIn.symbol} from ${who(s.biggestIn.counterparty)} on ${s.biggestIn.chain}, ${date(s.biggestIn.ts)}`]);
+  if (s.biggestOut) hl.push(["Biggest money out", usd(s.biggestOut.usd), `${amt(s.biggestOut.amount)} ${s.biggestOut.symbol} to ${who(s.biggestOut.counterparty)} on ${s.biggestOut.chain}, ${date(s.biggestOut.ts)}`]);
+  hl.push(["Tokens touched", String(s.tokensTouched), s.tokens.slice(0, 4).map((t) => t.symbol).join(", ") || "None"]);
+  hl.push(["Stablecoin volume", usd(s.stableUsd, true), s.volumeUsd ? `${Math.round((s.stableUsd / s.volumeUsd) * 100)}% of the money you moved` : ""]);
+  hl.push(["Gas per transaction", s.txCount ? usd(s.gasUsd / s.txCount) : "—", `${usd(s.gasUsd)} in total`]);
+  hl.push(["Off mainnet", `${Math.round(s.l2Share * 100)}%`, "of your activity was on cheaper chains"]);
+  $("highlights").replaceChildren(...hl.map(([k, v, d]) => {
+    const c = el("div", "hl-card");
+    c.append(el("span", null, k), el("b", null, v), el("p", null, d));
+    return c;
+  }));
+
+  // Ledger
+  $("rows-note").textContent = s.rowCount > s.rows.length ? `(latest ${s.rows.length} of ${s.rowCount.toLocaleString()})` : `(${s.rowCount.toLocaleString()})`;
+  $("ledger").tBodies[0].replaceChildren(...s.rows.map((r) => {
+    const tr = el("tr");
+    const multi = s.addresses.length > 1;
+    const verb = r.dir === "in" ? `Received ${amt(r.amount)} ${r.symbol} from ${who(r.counterparty)}${multi ? ` → ${who(r.wallet)}` : ""}`
+      : r.dir === "out" ? `Sent ${amt(r.amount)} ${r.symbol} to ${who(r.counterparty)}${multi ? ` from ${who(r.wallet)}` : ""}`
+      : multi && r.other ? `Moved ${amt(r.amount)} ${r.symbol} from ${who(r.wallet)} to ${who(r.other)}` : `Moved ${amt(r.amount)} ${r.symbol} to yourself`;
+    const d = el("td", "desc", verb);
+    if (live && r.explorer && r.hash?.length === 66) {
+      const link = el("a", null, "view ↗");
+      link.href = r.explorer;
+      link.target = "_blank";
+      link.rel = "noopener";
+      d.append(link);
+    }
+    tr.append(el("td", null, date(r.ts)), el("td", null, r.chain), d, el("td", "num in", r.dir === "in" ? usd(r.usd) : ""), el("td", "num out", r.dir === "out" ? usd(r.usd) : ""));
+    return tr;
+  }));
+
+  const notes = [
+    "Values are in US dollars at each token's price on the day it moved (DefiLlama). Current balance uses today's prices.",
+    "Swaps show up twice: the token you sold as money out and the token you got as money in.",
+    s.trading ? "Your tier counts money moved plus Hyperliquid trading volume (the size of every trade)." : null,
+    s.unpriced ? `${s.unpriced.toLocaleString()} transfers of tokens with no market price (usually scam airdrops) are left out of every total.` : null,
+    s.impliedPriced ? `${s.impliedPriced.toLocaleString()} transfers of memecoins and other tokens without a price feed are valued from the trade itself (what was paid or received for them).` : null,
+    s.todayPriced ? `${s.todayPriced} token${s.todayPriced === 1 ? " is" : "s are"} valued at today's explorer price because no daily history exists (e.g. tokenized stocks).` : null,
+    "Protocols are recognised from contract names and receipt tokens (aTokens, stETH, LP tokens…). Positions with no token, or that we can't price, may be missing from balances.",
+    "Gas on L2s leaves out the small Ethereum data fee, so real gas is slightly higher.",
+    s.partial ? "This wallet is very active: only the most recent entries per chain were read, so some older activity in this period is missing." : null,
+    s.chainsOff?.length ? `${s.chainsOff.join(" and ")} ${s.chainsOff.length === 1 ? "isn't" : "aren't"} switched on for this site yet.` : null,
+    ...s.errors.map((e) => `${e.chain} couldn't be reached (${e.error}), so it's missing from this statement.`),
+    s.source === "demo" ? "This is a made-up demo wallet." : null,
+  ].filter(Boolean);
+  $("foot").replaceChildren(...notes.map((n) => el("p", null, n)));
+
+  $("result").hidden = false;
+  reveal({ ...s.tier, emoji: EMOJI[s.tier.key] ?? "", multi: s.addresses.length > 1 ? s.addresses.length : 0 })
+    .then(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
+// Leaderboard
+async function loadBoard() {
+  try {
+    const res = await fetch("/api/leaderboard");
+    const b = await res.json();
+    if (!res.ok) throw new Error(b.error);
+    const row = (rank, name, sub, value) => {
+      const li = el("li");
+      const nm = el("span", "nm", name);
+      if (sub) nm.append(el("small", null, sub));
+      li.append(el("span", "rk", `#${rank}`), nm, el("span", "vl", value));
+      return li;
+    };
+    $("lb-volume").replaceChildren(...(b.volume.length ? b.volume.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`, [x.txCount ? `${x.txCount.toLocaleString()} txns` : null, x.topChain].filter(Boolean).join(" · "), usd(x.volumeUsd, true))) : [el("li", "empty", "No one yet. Be the first big fish.")]));
+    $("lb-refs").replaceChildren(...(b.referrers.length ? b.referrers.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`.trim(), null, `${x.referrals} 🔗`)) : [el("li", "empty", "No referrals yet. Share your link.")]));
+  } catch {
+    $("lb-volume").replaceChildren(el("li", "empty", "Leaderboard unavailable right now."));
+    $("lb-refs").replaceChildren();
+  }
+}
+loadBoard();
+
+if (qs.get("address")) {
+  const list = qs.get("address").split(",").filter(Boolean).slice(0, MAX_WALLETS);
+  $("address").value = list[0] ?? "";
+  list.slice(1).forEach((a) => addWalletRow(a));
+  if (qs.get("from")) $("from").value = qs.get("from");
+  if (qs.get("to")) $("to").value = qs.get("to");
+  run(list.join(","), $("from").value, $("to").value);
+}
