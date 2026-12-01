@@ -107,7 +107,51 @@ function addWalletRow(value = "") {
   syncAdd();
   if (!value) input.focus();
 }
-const syncAdd = () => ($("add-wallet").hidden = walletInputs().length >= MAX_WALLETS);
+// Each box gets a number and a tag saying what was pasted (0x / ENS / Solana), so a pasted list is easy to read.
+const kindOf = (v) => (!v ? "" : /^0x[0-9a-fA-F]{40}$/.test(v) ? "EVM" : /^[^\s]+\.eth$/i.test(v) ? "ENS" : isSol(v) ? "Solana" : v.toLowerCase() === "demo" ? "Demo" : "?");
+function decorate() {
+  const rows = [...document.querySelectorAll("#wallets .wallet-row")];
+  rows.forEach((row, i) => {
+    const input = row.querySelector("input");
+    let num = row.querySelector(".wnum"), tag = row.querySelector(".wtag");
+    if (!num) { num = el("span", "wnum"); row.prepend(num); }
+    if (!tag) { tag = el("span", "wtag"); input.after(tag); }
+    num.textContent = String(i + 1);
+    num.hidden = rows.length < 2;
+    const k = kindOf(input.value.trim());
+    tag.textContent = k === "?" ? "Not a wallet" : k;
+    tag.className = `wtag${k === "?" ? " bad" : ""}`;
+    tag.hidden = !k;
+  });
+  const n = walletInputs().filter((i) => i.value.trim()).length;
+  $("wallet-count").hidden = n < 2;
+  $("wallet-count").textContent = `${n} of ${MAX_WALLETS} wallets · one combined statement, with a tab for each wallet`;
+}
+// Pasting a list (commas, spaces or new lines) fills one box per wallet, up to 5.
+function spread(fromInput, text) {
+  const parts = [...new Set(String(text).split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
+  if (parts.length < 2) return false;
+  let inputs = walletInputs();
+  const start = Math.max(0, inputs.indexOf(fromInput));
+  fromInput.value = parts[0];
+  let k = 1;
+  for (let i = start + 1; i < inputs.length && k < parts.length; i++) if (!inputs[i].value.trim()) inputs[i].value = parts[k++];
+  while (k < parts.length && walletInputs().length < MAX_WALLETS) addWalletRow(parts[k++]);
+  const dropped = parts.length - k;
+  decorate();
+  if (dropped > 0) {
+    $("wallet-count").hidden = false;
+    $("wallet-count").textContent = `Up to ${MAX_WALLETS} wallets: the last ${dropped} weren't added.`;
+  }
+  return true;
+}
+$("wallets").addEventListener("paste", (e) => {
+  if (!e.target.matches?.(".wallet")) return;
+  const text = e.clipboardData?.getData("text") ?? "";
+  if (spread(e.target, text)) e.preventDefault();
+});
+$("wallets").addEventListener("input", (e) => { if (e.target.matches?.(".wallet") && /[\s,;]\S/.test(e.target.value.trim())) spread(e.target, e.target.value); decorate(); });
+const syncAdd = () => { $("add-wallet").hidden = walletInputs().length >= MAX_WALLETS; decorate(); };
 $("add-wallet").addEventListener("click", () => addWalletRow());
 const gatherWallets = () => [...new Set(walletInputs().flatMap((i) => i.value.split(/[\s,;]+/)).map((x) => x.trim()).filter(Boolean))].join(",");
 
@@ -323,6 +367,7 @@ function fillForm(wallets) {
   walletInputs().slice(1).forEach((i) => i.closest(".wallet-row").remove());
   $("address").value = wallets[0] ?? "";
   wallets.slice(1).forEach((a) => addWalletRow(a));
+  decorate();
 }
 $("welcome-go").addEventListener("click", () => {
   const v = savedWallets();
@@ -890,6 +935,7 @@ async function loadBoard() {
 loadBoard();
 
 showWelcome();
+decorate();
 if (qs.get("address")) {
   const list = qs.get("address").split(",").filter(Boolean).slice(0, MAX_WALLETS);
   $("address").value = list[0] ?? "";

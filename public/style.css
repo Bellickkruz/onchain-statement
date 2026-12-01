@@ -428,3 +428,16 @@ body.calm .tilt { transform: none !important; }
 .wtabs button[aria-pressed="true"] { background: var(--lime); color: var(--ink); border-color: var(--lime); }
 .wtabs button:disabled { opacity: .6; cursor: progress; }
 @media print { .wtabs { display: none !important; } }
+
+/* Pasted wallet lists: numbered boxes with a type tag */
+.wallet-row { position: relative; align-items: center; }
+.wnum { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--lime); color: var(--ink); font: 700 14px Poppins, sans-serif; }
+.wnum[hidden] { display: none; }
+.wtag { position: absolute; right: 64px; top: 50%; transform: translateY(-50%); font: 700 11px Poppins, sans-serif; letter-spacing: .5px; padding: 4px 8px; border-radius: 999px; background: #0b1020; color: #fff; pointer-events: none; }
+.wallet-row:first-child .wtag { right: 12px; }
+.wallet-row:first-child:has(.rm) .wtag { right: 64px; }
+.wtag.bad { background: #ff4d5e; }
+.wtag[hidden] { display: none; }
+.wallet-row input.wallet { padding-right: 96px; }
+.wallet-count { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; color: var(--lime); }
+.wallet-count[hidden] { display: none; }
