@@ -489,3 +489,18 @@ export async function recentSent(chain, address, since = 0) {
   return rows.map((t) => ({ hash: t.hash, from: String(t.from ?? "").toLowerCase(), to: String(t.to ?? "").toLowerCase(), value: big(t.value), ts: Number(t.timeStamp), ok: t.isError !== "1" && t.txreceipt_status !== "0" }));
 }
 
+// ---------- Quick check before the full read (saves Blockscout credits) ----------
+// One cheap call: has this wallet ever had a transaction or token transfer on this chain?
+// If not, the 7 other calls for that chain are skipped. Unknown or busy: do the full read.
+export async function quietOn(chain, address) {
+  const c = CHAINS[chain];
+  if (c.source !== "blockscout" || sourceOf(c) !== "blockscout" || isDry(chain) || !bsKey()) return false;
+  try {
+    const r = await getJson(bsRest(chain, `/addresses/${address.toLowerCase()}/counters`), { timeoutMs: 8000 });
+    return Number(r?.transactions_count ?? 1) === 0 && Number(r?.token_transfers_count ?? 1) === 0;
+  } catch (e) {
+    return e.status === 404 || /not found/i.test(e.message); // Blockscout has never seen this address
+  }
+}
+export const emptyChain = (chain) => ({ chain, moves: [], gas: [], calls: [], nfts: [], sent: 0, since: null, partial: false });
+

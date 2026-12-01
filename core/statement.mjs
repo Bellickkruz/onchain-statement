@@ -1,7 +1,7 @@
 // Turns a wallet's history into an account statement.
 import { chainInfo, CHAINS, chainsFor, disabledChains, isEvmAddress, isSolAddress, isStable, isWalletAddress, normAddress, SPAM_WORDS } from "./chains.mjs";
 import { appName } from "./solana.mjs";
-import { fetchChain, fetchHoldings, fetchLabels, fetchNftGallery, fetchPrices, safeImage } from "./fetch.mjs";
+import { emptyChain, fetchChain, fetchHoldings, fetchLabels, fetchNftGallery, fetchPrices, quietOn, safeImage } from "./fetch.mjs";
 import { fetchHyperliquid, HL_BRIDGE } from "./hyperliquid.mjs";
 import { getJson, UpstreamError } from "./http.mjs";
 import { BOTS, protocolForContract } from "./protocols.mjs";
@@ -100,8 +100,11 @@ async function fetchWallet(address, range) {
   const keys = chainsFor(address);
   const sol = isSolAddress(address);
   if (sol && !keys.length) throw new UpstreamError("Solana isn't switched on for this site yet.", 400);
+  // Chains this wallet never used: answer "nothing" after one cheap check.
+  const quiet = new Set((await Promise.all(keys.map(async (k) => ((await quietOn(k, address).catch(() => false)) ? k : null)))).filter(Boolean));
   const [settled, hl, gallery] = await Promise.all([
     Promise.all(keys.map(async (k) => {
+      if (quiet.has(k)) return { hist: emptyChain(k), hold: { holdings: [], ens: null } };
       try {
         const [hist, hold] = await Promise.all([fetchChain(k, address, range), fetchHoldings(k, address)]);
         return { hist, hold };
@@ -115,7 +118,7 @@ async function fetchWallet(address, range) {
       return null;
     }),
     // Pictures of the NFTs held now: OpenSea when a key is set (better images), Blockscout otherwise.
-    Promise.all(keys.filter((k) => !CHAINS[k].svm).map((k) => (openseaEnabled() ? fetchOpenseaNfts(k, address) : Promise.resolve([]))
+    Promise.all(keys.filter((k) => !CHAINS[k].svm && !quiet.has(k)).map((k) => (openseaEnabled() ? fetchOpenseaNfts(k, address) : Promise.resolve([]))
       .then((list) => (list.length ? list : fetchNftGallery(k, address))).catch(() => []))).then((x) => x.flat()),
   ]);
   const chains = settled.filter(Boolean).map((x) => x.hist);

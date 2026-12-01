@@ -697,3 +697,25 @@ test("Blockscout out of credits: Ethereum falls back to Routescan (no key needed
     if (oldEs !== undefined) process.env.ETHERSCAN_API_KEY = oldEs;
   }
 });
+
+test("quick check: a chain the wallet never used costs one call, not eight", async () => {
+  const { quietOn } = await import("../core/fetch.mjs");
+  const W = "0x00000000000000000000000000000000000000d4";
+  const real = globalThis.fetch, old = process.env.BLOCKSCOUT_API_KEY;
+  process.env.BLOCKSCOUT_API_KEY = "x";
+  const json = (b, status = 200) => ({ ok: status < 400, status, json: async () => b });
+  try {
+    globalThis.fetch = async () => json({ transactions_count: "0", token_transfers_count: "0" });
+    assert.equal(await quietOn("arbitrum", W), true);
+    globalThis.fetch = async () => json({ transactions_count: "3", token_transfers_count: "0" });
+    assert.equal(await quietOn("arbitrum", W), false);
+    globalThis.fetch = async () => json({ message: "Not found" }, 404);
+    assert.equal(await quietOn("optimism", W), true, "never-seen address");
+    globalThis.fetch = async () => json({ message: "Too many requests" }, 500);
+    assert.equal(await quietOn("optimism", W), false, "busy: do the full read");
+    assert.equal(await quietOn("bnb", W), false, "only Blockscout chains are checked this way");
+  } finally {
+    globalThis.fetch = real;
+    if (old === undefined) delete process.env.BLOCKSCOUT_API_KEY; else process.env.BLOCKSCOUT_API_KEY = old;
+  }
+});
