@@ -420,3 +420,11 @@ body.calm .tilt { transform: none !important; }
 .modal[hidden] { display: none; }
 .modal-card { width: min(560px, 100%); }
 .modal-card .name-box { margin: 0; }
+
+/* Tabs for multi-wallet statements: combined, or one wallet at a time */
+.wtabs { display: flex; flex-wrap: wrap; gap: 8px; max-width: 1100px; margin: 0 auto 18px; padding: 0 16px; }
+.wtabs[hidden] { display: none; }
+.wtabs button { font: 600 14px Poppins, sans-serif; padding: 10px 16px; border-radius: 999px; border: 1px solid #ffffff30; background: #160f3ced; color: #fff; cursor: pointer; }
+.wtabs button[aria-pressed="true"] { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.wtabs button:disabled { opacity: .6; cursor: progress; }
+@media print { .wtabs { display: none !important; } }

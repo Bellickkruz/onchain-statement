@@ -487,13 +487,60 @@ $("pf-modal").addEventListener("click", (e) => { if (e.target === $("pf-modal"))
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 $("nav-profile").hidden = !savedProfile();
 
-function render(s) {
+// ---------- Multi-wallet: combined statement first, a tab per wallet to see each on its own ----------
+let group = null; // { wallets, names, combined, parts: Map(wallet -> statement), view }
+function drawTabs() {
+  if (!group || group.wallets.length < 2) { $("wtabs").hidden = true; return; }
+  const tab = (label, key) => {
+    const b = el("button", null, label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(group.view === key));
+    b.onclick = () => showPart(key);
+    return b;
+  };
+  $("wtabs").replaceChildren(tab(`All ${group.wallets.length} combined`, "all"), ...group.wallets.map((w, i) => tab(group.names[i] || short(w), w)));
+  $("wtabs").hidden = false;
+}
+async function showPart(key) {
+  if (!group || group.view === key) return;
+  if (key === "all") { group.view = "all"; render(group.combined, { part: true }); drawTabs(); return; }
+  let s = group.parts.get(key);
+  if (!s) {
+    $("wtabs").querySelectorAll("button").forEach((b) => (b.disabled = true));
+    $("loading").hidden = false;
+    $("loading-text").textContent = "Loading this wallet on its own…";
+    try {
+      const res = await fetch(`/api/statement?${new URLSearchParams({ address: key, from: $("from").value, to: $("to").value })}`);
+      s = await res.json();
+      if (!res.ok) throw new Error(s.error || "Couldn't load that wallet");
+      group.parts.set(key, s);
+    } catch (e) {
+      $("error").textContent = e.message;
+      $("error").hidden = false;
+      drawTabs();
+      return;
+    } finally {
+      $("loading").hidden = true;
+    }
+  }
+  group.view = key;
+  render(s, { part: true });
+  drawTabs();
+}
+
+function render(s, { part = false } = {}) {
   current = s;
-  rememberWallets(s);
+  // A fresh multi-wallet statement starts a new group; switching tabs keeps it.
+  if (!part) {
+    const wallets = s.addresses ?? [s.address];
+    group = wallets.length > 1 ? { wallets, names: wallets.map((a) => (s.wallets ?? []).find((w) => w.address === a)?.name ?? short(a)), combined: s, parts: new Map(), view: "all" } : null;
+  }
+  drawTabs();
+  if (!part || group?.view === "all") rememberWallets(s);
   setTimeout(showNameBox, 0);
   $("me-box").hidden = s.source === "demo";
   if (s.source !== "demo") {
-    const link = myLink(s);
+    const link = myLink(group ? group.combined : s);
     $("me-link").value = link;
     // Our own SVG of black squares, built from the link (no outside data in it).
     $("me-qr").innerHTML = qrSvg(link, 4);
