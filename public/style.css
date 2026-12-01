@@ -441,3 +441,4 @@ body.calm .tilt { transform: none !important; }
 .wallet-row input.wallet { padding-right: 96px; }
 .wallet-count { grid-column: 1 / -1; margin: 2px 0 0; font-size: 13px; color: var(--lime); }
 .wallet-count[hidden] { display: none; }
+.add-wallet[hidden] { display: none; }
