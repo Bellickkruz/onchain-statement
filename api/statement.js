@@ -5,6 +5,7 @@ import { recordReferral, referralCount } from "../core/board.mjs";
 import { refOwner, saveRefCode, saveShare } from "../core/links.mjs";
 import { noteStatement, profileOfWallet } from "../core/profiles.mjs";
 import { countStatement } from "../core/stats.mjs";
+import * as store from "../core/store.mjs";
 import { readShare, signShare } from "../core/share.mjs";
 import { query, send } from "./_util.js";
 
@@ -20,14 +21,27 @@ function visitor(req) {
 // Statements are cached for 10 minutes so repeat views and shares don't re-hit the explorers.
 const cache = new Map();
 const TTL = 10 * 60 * 1000;
+// Shared cache: the same wallets and dates are served from the store for 6 hours, across every server
+// instance, so repeat views, shares and tab switches don't spend explorer credits.
+const SHARED_TTL = 6 * 60 * 60;
 async function cachedStatement(address, opts) {
-  const key = `${String(address).toLowerCase()}|${opts.from ?? ""}|${opts.to ?? ""}`;
+  const key = `${String(address)}|${opts.from ?? ""}|${opts.to ?? ""}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return structuredClone(hit.s);
+  const skey = `stmt:${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+  try {
+    const stored = await store.get(skey);
+    if (stored) {
+      const s = typeof stored === "string" ? JSON.parse(stored) : stored;
+      cache.set(key, { at: Date.now(), s: structuredClone(s) });
+      return s;
+    }
+  } catch { /* store down: build it */ }
   const s = await buildStatement(address, opts);
   if (!s.errors?.length) {
     if (cache.size > 200) cache.delete(cache.keys().next().value);
     cache.set(key, { at: Date.now(), s: structuredClone(s) });
+    if (s.source === "live") store.setEx(skey, JSON.stringify(s), SHARED_TTL).catch(() => {});
   }
   return s;
 }

@@ -660,3 +660,8 @@ test("stats: totals only, no addresses", async () => {
   assert.ok(s.walletsChecked >= 1 && s.onLeaderboard >= 1);
   assert.equal(/0x[0-9a-f]{40}/i.test(JSON.stringify(s)), false);
 });
+
+test("an incomplete statement (some chains missing) can't join the board", async () => {
+  const W = "0x00000000000000000000000000000000000000b9";
+  await assert.rejects(joinBoard(signShare({ w: W, a: "x", t: "crab", v: 100, x: 1, c: "Base", p: String(new Date().getUTCFullYear()), e: 1 }), own(W)), /incomplete/);
+});

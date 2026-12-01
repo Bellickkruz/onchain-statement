@@ -880,7 +880,9 @@ function render(s, { part = false } = {}) {
     "Gas on L2s leaves out the small Ethereum data fee, so real gas is slightly higher.",
     s.partial ? "This wallet is very active: only the most recent entries per chain were read, so some older activity in this period is missing." : null,
     s.chainsOff?.length ? `${s.chainsOff.join(" and ")} ${s.chainsOff.length === 1 ? "isn't" : "aren't"} switched on for this site yet.` : null,
-    ...s.errors.map((e) => `${e.chain} couldn't be reached (${e.error}), so it's missing from this statement.`),
+    ...s.errors.map((e) => /out of credits|too many|rate limit|limit exhausted/i.test(e.error)
+      ? `${e.chain} is busy right now (we've hit today's data limit), so it's missing from this statement. Try again later for the full picture.`
+      : `${e.chain} couldn't be reached (${e.error}), so it's missing from this statement.`),
     s.source === "demo" ? "This is a made-up demo wallet." : null,
   ].filter(Boolean);
   $("foot").replaceChildren(...notes.map((n) => el("p", null, n)));

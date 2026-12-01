@@ -299,6 +299,7 @@ export async function buildStatement(input, { from: fromStr, to: toStr, now = Da
     p: s.periodLabel,
     ...(addresses.length > 1 ? { ws: addresses } : {}), // all wallets, so the leaderboard can merge entries
     ...(demo ? { demo: 1 } : {}),
+    ...(errors.length ? { e: 1 } : {}), // some chains were missing: fine to share, not to rank
   });
   return s;
 }

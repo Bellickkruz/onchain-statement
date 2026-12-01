@@ -55,6 +55,12 @@ export async function set(key, value) {
   load().kv[key] = value;
   save();
 }
+// Set with an expiry (seconds). The file store ignores expiry.
+export async function setEx(key, value, seconds) {
+  if (storeKind() === "redis") return redis(["SET", key, value, "EX", seconds]);
+  load().kv[key] = value;
+  save();
+}
 export async function del(key) {
   if (storeKind() === "redis") return redis(["DEL", key]);
   delete load().kv[key];

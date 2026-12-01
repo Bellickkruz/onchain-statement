@@ -40,6 +40,7 @@ export async function referralCount(address) {
 export async function joinBoard(token, proofs = {}) {
   const card = readShare(token);
   if (!card || !isWalletAddress(card.w)) throw Object.assign(new Error("That statement link is invalid."), { status: 400 });
+  if (card.e) throw Object.assign(new Error("Some chains couldn't load just now, so this statement is incomplete. Try joining again a bit later, once every chain loads."), { status: 409 });
   if (card.p !== String(year())) throw Object.assign(new Error(`Only full-year ${year()} statements can join the leaderboard. Reset the dates to this year and try again.`), { status: 400 });
   if (card.demo) throw Object.assign(new Error("The demo wallet can't join the leaderboard."), { status: 400 });
   // One person, one entry. Each wallet can sit in only one entry on the board:
