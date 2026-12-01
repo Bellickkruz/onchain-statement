@@ -4,6 +4,7 @@ import { buildStatement } from "../core/statement.mjs";
 import { recordReferral, referralCount } from "../core/board.mjs";
 import { refOwner, saveRefCode, saveShare } from "../core/links.mjs";
 import { noteStatement, profileOfWallet } from "../core/profiles.mjs";
+import { countStatement } from "../core/stats.mjs";
 import { readShare, signShare } from "../core/share.mjs";
 import { query, send } from "./_util.js";
 
@@ -52,7 +53,10 @@ export default async function handler(req, res) {
       }
       // Short codes for public links, so they never show wallet addresses.
       s.shareId = await saveShare(s.share);
-      if (s.source === "live") s.refCode = await saveRefCode(s.address);
+      if (s.source === "live") {
+        s.refCode = await saveRefCode(s.address);
+        await countStatement();
+      }
     } catch {
       s.referrals = null; // the statement still works if the leaderboard store is down
     }

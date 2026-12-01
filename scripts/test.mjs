@@ -648,3 +648,15 @@ test("profiles v2: X handle, avatar you've reached, and a public page", async ()
   const missing = await render("/api/user?n=%3Cscript%3E");
   assert.ok(!missing.body.includes("<script>"), "names are escaped");
 });
+
+test("stats: totals only, no addresses", async () => {
+  const { stats, countVisit, countStatement } = await import("../core/stats.mjs");
+  await countVisit("v1"); await countVisit("v1"); await countVisit("v2");
+  await countStatement();
+  const s = await stats();
+  const today = new Date().toISOString().slice(0, 10);
+  assert.equal(s.visitorsByDay[today], 2, "a visitor counts once a day");
+  assert.ok(s.statementsByDay[today] >= 1);
+  assert.ok(s.walletsChecked >= 1 && s.onLeaderboard >= 1);
+  assert.equal(/0x[0-9a-f]{40}/i.test(JSON.stringify(s)), false);
+});

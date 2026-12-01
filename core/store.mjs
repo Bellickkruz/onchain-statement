@@ -60,6 +60,30 @@ export async function del(key) {
   delete load().kv[key];
   save();
 }
+// How many keys start with `prefix` (e.g. "rc:"). Fine for thousands of keys.
+export async function countKeys(prefix) {
+  if (storeKind() !== "redis") return Object.keys(load().kv).filter((k) => k.startsWith(prefix)).length;
+  let cursor = "0", n = 0;
+  do {
+    const [next, keys] = await redis(["SCAN", cursor, "MATCH", `${prefix}*`, "COUNT", 1000]);
+    cursor = String(next);
+    n += keys.length;
+  } while (cursor !== "0");
+  return n;
+}
+export async function zcard(key) {
+  if (storeKind() === "redis") return Number(await redis(["ZCARD", key]));
+  return Object.keys(load().z[key] ?? {}).length;
+}
+export async function zall(key) {
+  if (storeKind() === "redis") {
+    const flat = await redis(["ZRANGE", key, 0, -1, "WITHSCORES"]);
+    const out = [];
+    for (let i = 0; i < flat.length; i += 2) out.push({ member: flat[i], score: Number(flat[i + 1]) });
+    return out;
+  }
+  return Object.entries(load().z[key] ?? {}).map(([member, score]) => ({ member, score }));
+}
 export async function zset(key, member, score) {
   if (storeKind() === "redis") return redis(["ZADD", key, score, member]);
   (load().z[key] ??= {})[member] = score;

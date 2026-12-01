@@ -271,6 +271,8 @@ async function join(silent = false) {
     $("join").textContent = "✓ On the board";
     showNameBox();
     loadBoard();
+// Count this visit (a salted hash on the server, once a day; nothing about you is stored).
+fetch("/api/stats", { method: "POST", keepalive: true }).catch(() => {});
   } catch (e) {
     if (!silent) $("join-msg").textContent = e.message || "Couldn't join right now.";
   }
