@@ -313,7 +313,8 @@ function showWelcome() {
   const v = savedWallets();
   $("welcome").hidden = !v || !!qs.get("address");
   if (!v) return;
-  $("welcome-name").textContent = `${EMOJI[v.tier] ?? ""} ${v.name}`.trim();
+  const prof = savedProfile();
+  $("welcome-name").textContent = `${EMOJI[v.tier] ?? ""} ${prof?.name ?? v.name}`.trim();
   $("welcome-sub").textContent = v.wallets.length > 1 ? `${v.wallets.length} wallets combined` : "Your wallet";
 }
 function fillForm(wallets) {
