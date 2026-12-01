@@ -19,7 +19,12 @@ async function pace(host) {
   gates.set(host, slot + gap);
   if (slot > now) await sleep(slot - now);
 }
-const tooMany = (res, body) => res.status === 429 || /too many requests|max calls per sec/i.test(String(body?.message ?? body?.result ?? ""));
+// Slow down and retry on rate limits, but not when the daily allowance is simply used up.
+const tooMany = (res, body) => {
+  const msg = String(body?.message ?? body?.result ?? "");
+  if (/out of credits/i.test(msg)) return false;
+  return res.status === 429 || /too many requests|max calls per sec/i.test(msg);
+};
 
 export async function getJson(url, { timeoutMs = 8000, headers = {} } = {}, tries = 0) {
   const host = new URL(url).host;

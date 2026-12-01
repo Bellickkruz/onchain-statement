@@ -499,6 +499,7 @@ export async function quietOn(chain, address) {
     const r = await getJson(bsRest(chain, `/addresses/${address.toLowerCase()}/counters`), { timeoutMs: 8000 });
     return Number(r?.transactions_count ?? 1) === 0 && Number(r?.token_transfers_count ?? 1) === 0;
   } catch (e) {
+    if (OUT_OF_CREDITS.test(e.message) && backupsFor(chain).length) dryUntil.set(chain, Date.now() + 15 * 60 * 1000); // go straight to backups
     return e.status === 404 || /not found/i.test(e.message); // Blockscout has never seen this address
   }
 }
