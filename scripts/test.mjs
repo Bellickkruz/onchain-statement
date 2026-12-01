@@ -565,3 +565,27 @@ test("Solana: swaps, transfers, memecoins, holdings and the ownership check (Hel
     if (oldKey === undefined) delete process.env.HELIUS_API_KEY; else process.env.HELIUS_API_KEY = oldKey;
   }
 });
+
+test("public links carry short codes, never wallet addresses", async () => {
+  const { saveRefCode, refOwner, saveShare, shareToken, refCodeFor } = await import("../core/links.mjs");
+  const { default: share } = await import("../api/share.js");
+  const W = "0x00000000000000000000000000000000000000e1", SOLW = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  const code = await saveRefCode(W);
+  assert.match(code, /^[0-9a-z]{8}$/);
+  assert.equal(code, refCodeFor(W), "same wallet, same code");
+  assert.equal(await refOwner(code), W);
+  assert.equal(await refOwner(await saveRefCode(SOLW)), SOLW, "Solana addresses keep their case");
+  assert.equal(await refOwner("zzzzzzzz"), null, "unknown codes don't resolve");
+  assert.equal(await refOwner(W), W, "old ?ref=0x… links still work");
+
+  const token = signShare({ w: W, ws: [W, "0x00000000000000000000000000000000000000e2"], a: "me.eth", t: "crab", v: 5000, x: 5, c: "Base", p: "2026" });
+  const id = await saveShare(token);
+  assert.match(id, /^[0-9a-z]{10}$/);
+  assert.equal(await shareToken(id), token);
+  // The share page for that id: no address anywhere, referral link is the code.
+  let html = "";
+  await share({ url: `/api/share?d=${id}&r=${code}`, headers: { host: "example.com" } }, { setHeader() {}, end(b) { html = String(b); }, writeHead() {}, set statusCode(v) {} });
+  assert.ok(!/0x0{30}/i.test(html), "no wallet address in the page");
+  assert.ok(html.includes(`?r=${code}`));
+  assert.ok(html.includes(`/api/card?id=${id}`));
+});

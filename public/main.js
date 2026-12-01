@@ -52,7 +52,10 @@ $("to").value = today.toISOString().slice(0, 10);
 
 // Whoever's link brought you here gets the referral (first link wins).
 const qs = new URLSearchParams(location.search);
-if (isAddr(qs.get("ref")) && !store.get("os_ref")) store.set("os_ref", isSol(qs.get("ref")) ? qs.get("ref") : qs.get("ref").toLowerCase());
+// Links carry a short referral code (?r=…), never a wallet address. Old ?ref=0x… links still count.
+const refParam = /^[0-9a-z]{6,14}$/.test(qs.get("r") ?? "") ? qs.get("r") : isAddr(qs.get("ref")) ? (isSol(qs.get("ref")) ? qs.get("ref") : qs.get("ref").toLowerCase()) : null;
+if (refParam && !store.get("os_ref")) store.set("os_ref", refParam);
+if (qs.has("r") || qs.has("ref")) { qs.delete("r"); qs.delete("ref"); history.replaceState(null, "", qs.toString() ? `/?${qs}` : "/"); }
 
 const LOADING = ["Diving into Ethereum…", "Counting your Base receipts…", "Checking Arbitrum, Optimism and BNB…", "Reading your Hyperliquid trades…", "Pricing every transfer on the day it happened…", "Asking the whales for directions…", "Stamping your statement…"];
 let loadingTimer;
@@ -353,7 +356,7 @@ function render(s) {
   const live = s.source === "live";
 
   // Card, sharing, referral
-  const shareUrl = `${location.origin}/s/${encodeURIComponent(s.share)}${live ? `?ref=${s.address}` : ""}`;
+  const shareUrl = `${location.origin}/s/${s.shareId ?? encodeURIComponent(s.share)}${live && s.refCode ? `?r=${s.refCode}` : ""}`;
   const cardUrl = `/api/card?d=${encodeURIComponent(s.share)}`;
   $("card").src = cardUrl;
   $("download").href = cardUrl;
@@ -380,8 +383,8 @@ function render(s) {
   $("verify").hidden = true;
   clearInterval(polling);
   rankTease();
-  $("ref-box").hidden = !live;
-  $("ref-link").value = `${location.origin}/?ref=${s.address}`;
+  $("ref-box").hidden = !live || !s.refCode;
+  $("ref-link").value = `${location.origin}/?r=${s.refCode}`;
   $("ref-copy").onclick = async () => {
     await navigator.clipboard.writeText($("ref-link").value).catch(() => {});
     $("ref-copy").textContent = "Copied!";

@@ -1,7 +1,8 @@
-// GET /api/statement?address=0x…&from=2026-01-01&to=2026-12-31&ref=0x…  (address "demo" for the sample wallet)
+// GET /api/statement?address=0x…&from=2026-01-01&to=2026-12-31&ref=<referral code>  (address "demo" for the sample wallet)
 import { createHash } from "node:crypto";
 import { buildStatement } from "../core/statement.mjs";
 import { recordReferral, referralCount } from "../core/board.mjs";
+import { refOwner, saveRefCode, saveShare } from "../core/links.mjs";
 import { query, send } from "./_util.js";
 
 // An anonymous visitor fingerprint (hashed, never stored raw) used only to stop referral farming.
@@ -33,8 +34,12 @@ export default async function handler(req, res) {
   try {
     const s = await cachedStatement(q.get("address"), { from: q.get("from") || undefined, to: q.get("to") || undefined });
     try {
-      if (q.get("ref")) s.referred = await recordReferral(s, q.get("ref"), visitor(req));
+      const referrer = q.get("ref") ? await refOwner(q.get("ref")) : null;
+      if (referrer) s.referred = await recordReferral(s, referrer, visitor(req));
       s.referrals = s.source === "live" ? await referralCount(s.address) : 0;
+      // Short codes for public links, so they never show wallet addresses.
+      s.shareId = await saveShare(s.share);
+      if (s.source === "live") s.refCode = await saveRefCode(s.address);
     } catch {
       s.referrals = null; // the statement still works if the leaderboard store is down
     }
