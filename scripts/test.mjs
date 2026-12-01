@@ -661,9 +661,13 @@ test("stats: totals only, no addresses", async () => {
   assert.equal(/0x[0-9a-f]{40}/i.test(JSON.stringify(s)), false);
 });
 
-test("an incomplete statement (some chains missing) can't join the board", async () => {
-  const W = "0x00000000000000000000000000000000000000b9";
-  await assert.rejects(joinBoard(signShare({ w: W, a: "x", t: "crab", v: 100, x: 1, c: "Base", p: String(new Date().getUTCFullYear()), e: 1 }), own(W)), /incomplete/);
+test("an incomplete statement (some chains busy) never lowers an existing board entry", async () => {
+  const W = "0x00000000000000000000000000000000000000b9", y = String(new Date().getUTCFullYear());
+  await joinBoard(signShare({ w: W, a: "x", t: "crab", v: 9000, x: 9, c: "Base", p: y }), own(W));
+  const r = await joinBoard(signShare({ w: W, a: "x", t: "crab", v: 100, x: 1, c: "Base", p: y, e: 1 }), own(W));
+  assert.equal(r.kept, true);
+  const { refCodeFor } = await import("../core/links.mjs");
+  assert.equal((await leaderboard(100)).volume.find((x) => x.id === refCodeFor(W)).volumeUsd, 9000);
 });
 
 test("Blockscout out of credits: Ethereum falls back to Routescan (no key needed)", async () => {

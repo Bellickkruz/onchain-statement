@@ -30,7 +30,7 @@ export function sourceOf(c, env = process.env) {
 
 // A chain is on when its data source is available (keys are optional and switch chains on).
 export function enabledChains(env = process.env) {
-  return Object.values(CHAINS).filter((c) => { const s = sourceOf(c, env); return s === "blockscout" || (s === "ankr" && env.ANKR_API_KEY) || (s === "etherscan" && env.ETHERSCAN_API_KEY) || (s === "helius" && env.HELIUS_API_KEY); }).map((c) => c.key);
+  return Object.values(CHAINS).filter((c) => { const s = sourceOf(c, env); return s === "blockscout" || (s === "ankr" && env.ANKR_API_KEY) || (s === "etherscan" && env.ETHERSCAN_API_KEY && (c.key !== "hyperevm" || env.ETHERSCAN_PAID)) || (s === "helius" && env.HELIUS_API_KEY); }).map((c) => c.key);
 }
 export const disabledChains = (env = process.env) => Object.keys(CHAINS).filter((k) => !enabledChains(env).includes(k));
 
