@@ -20,7 +20,7 @@ const usd = (n, compact = false) => {
 const usd0 = (n) => (Math.abs(n) >= 10000 ? usd(n, true) : `${n < 0 ? "-" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`);
 const signed0 = (n) => `${n >= 0 ? "+" : ""}${usd0(n)}`;
 const amt = (n) => Number(n).toLocaleString("en-US", { maximumSignificantDigits: 6 });
-const short = (a) => (a && a.startsWith("0x") ? `${a.slice(0, 6)}…${a.slice(-4)}` : a ?? "");
+const short = (a) => (a && (a.startsWith("0x") || a.length > 30) ? `${a.slice(0, 6)}…${a.slice(-4)}` : a ?? "");
 const date = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 const isAddr = (s) => /^0x[0-9a-fA-F]{40}$/.test(s ?? "") || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s ?? "");
 const isSol = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s ?? "");
@@ -291,8 +291,64 @@ function bars(rows, valueOf, labelOf) {
   });
 }
 
+// Remember this browser's wallets, so next time it's one tap (and give a link for other devices).
+const SAVED = "os_wallets";
+const savedWallets = () => { try { const v = JSON.parse(store.get(SAVED) || "null"); return v && Array.isArray(v.wallets) && v.wallets.length ? v : null; } catch { return null; } };
+function rememberWallets(s) {
+  if (s.source === "demo") return;
+  const wallets = (s.addresses ?? [s.address]).slice(0, MAX_WALLETS);
+  const name = s.addresses?.length > 1 ? s.wallets.map((w) => w.name).join(", ") : s.ens || short(s.address);
+  store.set(SAVED, JSON.stringify({ wallets, name, tier: s.tier?.key ?? null, at: Date.now() }));
+}
+function myLink(s) {
+  const wallets = s.addresses ?? [s.address];
+  return `${location.origin}/?address=${wallets.map(encodeURIComponent).join(",")}`;
+}
+function showWelcome() {
+  const v = savedWallets();
+  $("welcome").hidden = !v || !!qs.get("address");
+  if (!v) return;
+  $("welcome-name").textContent = `${EMOJI[v.tier] ?? ""} ${v.name}`.trim();
+  $("welcome-sub").textContent = v.wallets.length > 1 ? `${v.wallets.length} wallets combined` : "Your wallet";
+}
+function fillForm(wallets) {
+  walletInputs().slice(1).forEach((i) => i.closest(".wallet-row").remove());
+  $("address").value = wallets[0] ?? "";
+  wallets.slice(1).forEach((a) => addWalletRow(a));
+}
+$("welcome-go").addEventListener("click", () => {
+  const v = savedWallets();
+  if (!v) return;
+  fillForm(v.wallets);
+  $("welcome").hidden = true;
+  run(v.wallets.join(","), $("from").value, $("to").value);
+});
+$("welcome-edit").addEventListener("click", () => {
+  const v = savedWallets();
+  if (v) fillForm(v.wallets);
+  $("welcome").hidden = true;
+  $("address").focus();
+});
+$("welcome-forget").addEventListener("click", () => {
+  try { localStorage.removeItem(SAVED); } catch { /* private mode */ }
+  $("welcome").hidden = true;
+});
+$("me-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("me-link").value).catch(() => {});
+  $("me-copy").textContent = "Copied!";
+  setTimeout(() => ($("me-copy").textContent = "Copy"), 1500);
+});
+
 function render(s) {
   current = s;
+  rememberWallets(s);
+  $("me-box").hidden = s.source === "demo";
+  if (s.source !== "demo") {
+    const link = myLink(s);
+    $("me-link").value = link;
+    // Our own SVG of black squares, built from the link (no outside data in it).
+    $("me-qr").innerHTML = qrSvg(link, 4);
+  }
   const who = (a) => s.labels?.[a] || short(a);
   const live = s.source === "live";
 
@@ -636,6 +692,7 @@ async function loadBoard() {
 }
 loadBoard();
 
+showWelcome();
 if (qs.get("address")) {
   const list = qs.get("address").split(",").filter(Boolean).slice(0, MAX_WALLETS);
   $("address").value = list[0] ?? "";

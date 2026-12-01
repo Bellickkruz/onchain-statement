@@ -16,6 +16,14 @@
   <section class="hero" id="hero">
     <h1>Your wallet's <span class="hl">account statement.</span></h1>
     <p class="lead">Money in, money out, who paid you most, where your money sits, and what sea creature you are. Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Robinhood Chain, Hyperliquid and Solana.</p>
+    <div class="welcome" id="welcome" hidden>
+      <div class="welcome-text"><span class="kicker">Welcome back</span><b id="welcome-name"></b><span class="muted" id="welcome-sub"></span></div>
+      <div class="welcome-actions">
+        <button class="btn btn-lime" id="welcome-go" type="button">See my statement →</button>
+        <button class="btn btn-ghost" id="welcome-edit" type="button">Edit wallets</button>
+        <button class="linkish" id="welcome-forget" type="button">Forget</button>
+      </div>
+    </div>
     <form id="form" class="form" autocomplete="off">
       <div class="wallets" id="wallets">
         <div class="wallet-row"><input class="wallet" id="address" name="address" placeholder="Paste a wallet: 0x…, ENS name or Solana address" spellcheck="false" required></div>
@@ -88,6 +96,17 @@
             <p class="muted" id="v-msg" role="status"></p>
           </div>
           <a class="see-board" href="#leaderboard">See the leaderboard ↓</a>
+        </div>
+        <div class="ref-box" id="me-box">
+          <p class="kicker">Your statement link</p>
+          <p class="muted small">This browser remembers your wallets. For your phone or another browser, keep this link: it opens your statement with all your wallets, no retyping.</p>
+          <div class="me-row">
+            <div class="me-qr" id="me-qr" aria-label="QR code of your statement link"></div>
+            <div class="me-side">
+              <div class="ref-row"><input id="me-link" readonly><button id="me-copy" class="btn btn-ghost" type="button">Copy</button></div>
+              <p class="muted small">Scan to open it on your phone. Anyone with this link can see these wallets together, so share your referral link below instead.</p>
+            </div>
+          </div>
         </div>
         <div class="ref-box" id="ref-box">
           <p class="kicker">Your referral link</p>

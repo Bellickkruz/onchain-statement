@@ -376,3 +376,17 @@ body.calm .tilt { transform: none !important; }
 .v-manual summary { cursor: pointer; opacity: .85; }
 
 .v-chain-opt[hidden] { display: none; }
+
+/* Remembered wallets */
+.welcome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; max-width: 760px; margin: 0 auto 16px; padding: 14px 18px; border-radius: 18px; background: #c6ff3a14; border: 1px solid #d4ff3a66; text-align: left; }
+.welcome[hidden] { display: none; }
+.welcome-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.welcome-text b { font-size: 18px; word-break: break-all; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.linkish { background: none; border: 0; color: inherit; opacity: .7; text-decoration: underline; cursor: pointer; font: inherit; font-size: 14px; }
+.me-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.me-qr { width: 120px; height: 120px; border-radius: 10px; overflow: hidden; background: #fff; flex: none; }
+.me-qr svg { width: 100%; height: 100%; display: block; }
+.me-side { flex: 1; min-width: 200px; }
+.small { font-size: 13px; }
+@media print { .welcome, #me-box { display: none !important; } }
