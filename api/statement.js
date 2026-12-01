@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { buildStatement } from "../core/statement.mjs";
 import { recordReferral, referralCount } from "../core/board.mjs";
 import { refOwner, saveRefCode, saveShare } from "../core/links.mjs";
+import { profileOfWallet } from "../core/profiles.mjs";
+import { readShare, signShare } from "../core/share.mjs";
 import { query, send } from "./_util.js";
 
 // An anonymous visitor fingerprint (hashed, never stored raw) used only to stop referral farming.
@@ -37,6 +39,15 @@ export default async function handler(req, res) {
       const referrer = q.get("ref") ? await refOwner(q.get("ref")) : null;
       if (referrer) s.referred = await recordReferral(s, referrer, visitor(req));
       s.referrals = s.source === "live" ? await referralCount(s.address) : 0;
+      // A profile name replaces the ENS/address on the card.
+      if (s.source === "live") {
+        const p = await profileOfWallet(s.address);
+        if (p?.name) {
+          s.profileName = p.name;
+          const card = readShare(s.share);
+          if (card) s.share = signShare({ ...card, a: p.name });
+        }
+      }
       // Short codes for public links, so they never show wallet addresses.
       s.shareId = await saveShare(s.share);
       if (s.source === "live") s.refCode = await saveRefCode(s.address);

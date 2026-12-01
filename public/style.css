@@ -390,3 +390,7 @@ body.calm .tilt { transform: none !important; }
 .me-side { flex: 1; min-width: 200px; }
 .small { font-size: 13px; }
 @media print { .welcome, #me-box { display: none !important; } }
+
+.name-box { margin-top: 14px; background: #160f3ced; backdrop-filter: blur(8px); border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
+.name-box[hidden] { display: none; }
+.name-box input { flex: 1; min-width: 0; font: 500 15px Poppins, sans-serif; border: 0; border-radius: 10px; padding: 10px; background: #fff; color: var(--ink); }

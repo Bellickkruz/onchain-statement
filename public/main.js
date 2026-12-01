@@ -268,6 +268,7 @@ async function join(silent = false) {
       : data.rank ? `You're #${data.rank} on the Biggest Fish board 🎉` : "You're on the board!";
     if (!silent) burstAt($("join"), { count: 90 });
     $("join").textContent = "✓ On the board";
+    showNameBox();
     loadBoard();
   } catch (e) {
     if (!silent) $("join-msg").textContent = e.message || "Couldn't join right now.";
@@ -342,9 +343,41 @@ $("me-copy").addEventListener("click", async () => {
   setTimeout(() => ($("me-copy").textContent = "Copy"), 1500);
 });
 
+// Soft profile: once every wallet here is proven, the person can pick a display name.
+function showNameBox() {
+  const s = current;
+  if (!s || s.source === "demo") { $("name-box").hidden = true; return; }
+  const wallets = s.addresses ?? [s.address];
+  const proven = wallets.every((a) => proofs[a]);
+  $("name-box").hidden = !proven && !s.profileName;
+  $("name-input").value = s.profileName ?? "";
+  $("name-hint").textContent = s.profileName ? "This name shows on the leaderboard and your shared card. You can change it." : "Show a name instead of your wallet address on the leaderboard and your shared card.";
+  $("name-msg").textContent = "";
+}
+$("name-save").addEventListener("click", async () => {
+  const s = current;
+  if (!s) return;
+  const wallets = s.addresses ?? [s.address];
+  const missing = wallets.filter((a) => !proofs[a]);
+  if (missing.length) { startVerify(missing); return; }
+  $("name-msg").textContent = "Saving…";
+  try {
+    const res = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])), name: $("name-input").value }) });
+    const r = await res.json();
+    if (res.status === 403 && r.unproven?.length) { r.unproven.forEach((a) => delete proofs[a]); startVerify(r.unproven); $("name-msg").textContent = ""; return; }
+    if (!res.ok) throw new Error(r.error);
+    s.profileName = r.name;
+    $("name-msg").textContent = `✓ Saved. You're "${r.name}" on the board. Your shared card uses it from your next statement.`;
+    loadBoard();
+  } catch (e) {
+    $("name-msg").textContent = e.message || "Couldn't save that right now.";
+  }
+});
+
 function render(s) {
   current = s;
   rememberWallets(s);
+  setTimeout(showNameBox, 0);
   $("me-box").hidden = s.source === "demo";
   if (s.source !== "demo") {
     const link = myLink(s);
@@ -659,7 +692,7 @@ function rankTease() {
   const t = $("rank-tease");
   if (!current || current.source === "demo" || !board) { t.hidden = true; return; }
   const me = current.address?.toLowerCase();
-  const others = board.volume.filter((x) => String(x.address ?? "").toLowerCase() !== me);
+  const others = board.volume.filter((x) => !current.refCode || x.id !== current.refCode);
   const rank = others.filter((x) => x.volumeUsd > current.tierVolumeUsd).length + 1;
   t.replaceChildren();
   if (rank === 1) t.append("You'd be ", el("b", null, "#1"), " on the Biggest Fish board 👑");

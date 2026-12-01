@@ -55,6 +55,11 @@ export async function set(key, value) {
   load().kv[key] = value;
   save();
 }
+export async function del(key) {
+  if (storeKind() === "redis") return redis(["DEL", key]);
+  delete load().kv[key];
+  save();
+}
 export async function zset(key, member, score) {
   if (storeKind() === "redis") return redis(["ZADD", key, score, member]);
   (load().z[key] ??= {})[member] = score;

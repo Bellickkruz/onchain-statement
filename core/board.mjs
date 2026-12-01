@@ -2,6 +2,8 @@
 import { isWalletAddress, normAddress } from "./chains.mjs";
 import { readShare } from "./share.mjs";
 import { provesOwner } from "./verify.mjs";
+import { namesFor } from "./profiles.mjs";
+import { refCodeFor } from "./links.mjs";
 import * as store from "./store.mjs";
 
 const year = () => new Date().getUTCFullYear();
@@ -89,10 +91,16 @@ export async function leaderboard(n = 50) {
       byKey[m] = null;
     }
   });
+  // Profile names win; otherwise the name from the statement (ENS or a shortened address).
+  // Rows carry a referral-style id, not the wallet address.
+  const members = [...new Set([...vol, ...refs].map((x) => x.member))];
+  const pnames = await namesFor(members).catch(() => members.map(() => null));
+  const pname = Object.fromEntries(members.map((m, i) => [m, pnames[i]]));
+  const nameOf = (m) => pname[m] ?? byKey[m]?.name ?? short(m);
   return {
     year: y,
     store: store.storeKind(),
-    volume: vol.map((x, i) => ({ rank: i + 1, address: x.member, name: byKey[x.member]?.name ?? short(x.member), tier: byKey[x.member]?.tier ?? null, volumeUsd: x.score, txCount: byKey[x.member]?.x ?? null, topChain: byKey[x.member]?.c ?? null })),
-    referrers: refs.map((x, i) => ({ rank: i + 1, address: x.member, name: byKey[x.member]?.name ?? short(x.member), tier: byKey[x.member]?.tier ?? null, referrals: x.score })),
+    volume: vol.map((x, i) => ({ rank: i + 1, id: refCodeFor(x.member), name: nameOf(x.member), profile: !!pname[x.member], tier: byKey[x.member]?.tier ?? null, volumeUsd: x.score, txCount: byKey[x.member]?.x ?? null, topChain: byKey[x.member]?.c ?? null })),
+    referrers: refs.map((x, i) => ({ rank: i + 1, id: refCodeFor(x.member), name: nameOf(x.member), profile: !!pname[x.member], tier: byKey[x.member]?.tier ?? null, referrals: x.score })),
   };
 }

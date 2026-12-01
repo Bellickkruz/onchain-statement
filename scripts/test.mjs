@@ -457,7 +457,8 @@ test("a big memecoin buy that's still held is not mistaken for an airdrop", () =
 test("leaderboard: adding wallets later replaces your entry, never double-counts or shrinks it", async () => {
   const y = String(new Date().getUTCFullYear());
   const A = "0x00000000000000000000000000000000000000c1", B = "0x00000000000000000000000000000000000000c2";
-  const mine = async () => (await leaderboard(100)).volume.filter((x) => [A, B].includes(x.address));
+  const { refCodeFor } = await import("../core/links.mjs");
+  const mine = async () => (await leaderboard(100)).volume.filter((x) => [A, B].map(refCodeFor).includes(x.id));
   await joinBoard(signShare({ w: A, a: "solo", t: "crab", v: 5000, x: 5, c: "Base", p: y }), own(A));
   assert.equal((await mine()).length, 1);
   // Later: B first, then A. Still one entry, now with the combined volume.
@@ -588,4 +589,31 @@ test("public links carry short codes, never wallet addresses", async () => {
   assert.ok(!/0x0{30}/i.test(html), "no wallet address in the page");
   assert.ok(html.includes(`?r=${code}`));
   assert.ok(html.includes(`/api/card?id=${id}`));
+});
+
+test("soft profiles: proven wallets pick a unique name; the board shows it, never the address", async () => {
+  const { saveProfile, checkName, profileOfWallet } = await import("../core/profiles.mjs");
+  const { refCodeFor } = await import("../core/links.mjs");
+  const y = String(new Date().getUTCFullYear());
+  const A = "0x00000000000000000000000000000000000000f1", B = "0x00000000000000000000000000000000000000f2", C = "0x00000000000000000000000000000000000000f3";
+  assert.ok(checkName("ab"), "too short");
+  assert.ok(checkName("coinbase_support"), "impersonation is reserved");
+  assert.ok(checkName("0xdeadbeef"), "looks like an address");
+  assert.equal(checkName("reef.runner"), null);
+  await assert.rejects(saveProfile({ wallets: [A], proofs: {}, name: "reefrunner" }), /Prove you own/);
+  const r = await saveProfile({ wallets: [A], proofs: own(A), name: "ReefRunner" });
+  assert.equal(r.name, "ReefRunner");
+  await assert.rejects(saveProfile({ wallets: [B], proofs: own(B), name: "reefrunner" }), /taken/, "names are unique, any case");
+  // Adding a wallet later keeps the same profile; renaming frees the old name.
+  await saveProfile({ wallets: [A, C], proofs: own(A, C), name: "DeepReef" });
+  assert.equal((await profileOfWallet(C)).name, "DeepReef");
+  assert.equal((await profileOfWallet(A)).wallets.length, 2);
+  await saveProfile({ wallets: [B], proofs: own(B), name: "ReefRunner" });
+  assert.equal((await profileOfWallet(B)).name, "ReefRunner");
+  // Board rows: profile name, an id instead of the address.
+  await joinBoard(signShare({ w: A, a: "0x0000…00f1", t: "crab", v: 7777, x: 7, c: "Base", p: y }), own(A));
+  const row = (await leaderboard(100)).volume.find((x) => x.id === refCodeFor(A));
+  assert.equal(row.name, "DeepReef");
+  assert.equal(row.profile, true);
+  assert.equal("address" in row, false);
 });
