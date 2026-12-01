@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Blockscout's free plan allows 5 requests a second. Space our calls out so we stay under it.
 const gates = new Map();
 // Helius's free plan allows 2 requests a second on its data APIs.
-const gapFor = (host) => (/helius-rpc\.com$/.test(host) ? 550 : host === "api.etherscan.io" ? 360 : /(^|\.)blockscout\.com$/.test(host) && !host.startsWith("bens.") ? 250 : 0);
+const gapFor = (host) => (/helius-rpc\.com$/.test(host) ? 550 : host === "api.etherscan.io" ? 360 : host === "api.routescan.io" ? 500 : /(^|\.)blockscout\.com$/.test(host) && !host.startsWith("bens.") ? 250 : 0);
 async function pace(host) {
   const gap = gapFor(host);
   if (!gap) return;

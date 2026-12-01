@@ -81,6 +81,7 @@ The card preview only appears on X once the site is public. On localhost the Sha
 ## How the numbers are worked out
 
 - Solana: amounts come from each transaction's balance changes for your wallet (wrapped SOL counts as SOL; token-account rent isn't spending). Swaps are credited to the app Helius names (Jupiter, Raydium, Pump.fun, …). Up to 2,000 transactions per wallet are read. Solana NFTs aren't covered yet.
+- Backups when Blockscout runs out of daily credits: Etherscan V2 (free `ETHERSCAN_API_KEY`), then Routescan (free, no key; Ethereum), then Ankr (Ethereum, Arbitrum, Optimism). A chain that ran dry skips Blockscout for 15 minutes.
 - History comes from Blockscout (normal transactions, internal transactions and token transfers). Hosted servers need a free `BLOCKSCOUT_API_KEY` from dev.blockscout.com; without one Blockscout refuses most server requests. Calls are paced to its 5 per second limit.
 - Every transfer is valued in USD at that token's price **on the day it moved** (DefiLlama).
 - Tokens with no price feed (most memecoins) are valued from the trade itself: if you paid 0.5 ETH and got 40M of a token back in the same transaction, those tokens were worth 0.5 ETH. Later transfers of that token use the nearest trade price.

@@ -36,16 +36,32 @@ const nativeAsset = (chain) => ({ id: CHAINS[chain].native.id, symbol: CHAINS[ch
 // Blockscout: with BLOCKSCOUT_API_KEY we use its universal API (one host, chain picked by id);
 // without it, each chain's own explorer (fine for a few lookups, rate-limited for servers).
 const bsKey = () => process.env.BLOCKSCOUT_API_KEY;
-// Backup: when Blockscout's daily credits run out, Etherscan V2 (free key) serves the chains it covers.
-// After an "out of credits", that chain goes straight to Etherscan for 15 minutes.
+// Backups for Blockscout chains, tried in order when Blockscout's daily credits run out:
+//   1. Etherscan V2 (free key, ETHERSCAN_API_KEY) for the chains its free plan covers
+//   2. Routescan (free, no key) — Ethereum
+//   3. Ankr (ANKR_API_KEY; slow on the free plan) — Ethereum, Arbitrum, Optimism
+// After an "out of credits", that chain skips Blockscout for 15 minutes; a backup that says it doesn't
+// cover a chain is skipped for an hour.
 const esKey = () => process.env.ETHERSCAN_API_KEY;
 const dryUntil = new Map();
+const skipUntil = new Map();
 const OUT_OF_CREDITS = /out of credits|credits|too many requests|rate limit|limit (reached|exhausted)/i;
+const NOT_COVERED = /not supported|chain not supported|upgrade|invalid api key|missing\/invalid|paid plan|api pro/i;
 const isDry = (chain) => (dryUntil.get(chain) ?? 0) > Date.now();
-const canBackup = (chain) => CHAINS[chain].source === "blockscout" && !!esKey() && !!CHAINS[chain].chainId;
+export function backupsFor(chain) {
+  const c = CHAINS[chain];
+  if (c.source !== "blockscout" || c.paidOnBlockscout) return [];
+  const out = [];
+  if (esKey() && c.chainId) out.push("etherscan");
+  if (c.routescan) out.push("routescan");
+  if (c.ankr && process.env.ANKR_API_KEY) out.push("ankr");
+  return out.filter((via) => (skipUntil.get(`${via}:${chain}`) ?? 0) <= Date.now());
+}
+const canBackup = (chain) => backupsFor(chain).some((v) => v !== "ankr");
 
 function accountUrl(chain, action, address, via = null) {
   const c = CHAINS[chain];
+  if (via === "routescan") return `https://api.routescan.io/v2/network/mainnet/evm/${c.chainId}/etherscan/api?module=account&action=${action}&address=${address}`;
   if (via === "etherscan" || c.source === "etherscan") return `https://api.etherscan.io/v2/api?chainid=${c.chainId}&apikey=${esKey()}&module=account&action=${action}&address=${address}`;
   if (bsKey() && !c.paidOnBlockscout) return `https://api.blockscout.com/v2/api?chain_id=${c.chainId}&apikey=${bsKey()}&module=account&action=${action}&address=${address}`;
   return `${c.blockscout}/api?module=account&action=${action}&address=${address}`;
@@ -92,18 +108,21 @@ async function firstSeen(chain, address, via = null) {
 export async function fetchChain(chain, address, range) {
   if (CHAINS[chain].svm) return fetchChainSolana(address, range);
   if (sourceOf(CHAINS[chain]) === "ankr") return fetchChainAnkr(chain, address, range);
-  if (canBackup(chain) && isDry(chain)) return fetchChainVia(chain, address, range, "etherscan");
-  try {
-    return await fetchChainVia(chain, address, range, null);
-  } catch (e) {
-    if (!canBackup(chain) || !OUT_OF_CREDITS.test(e.message)) throw e;
-    dryUntil.set(chain, Date.now() + 15 * 60 * 1000);
+  const backups = backupsFor(chain);
+  const order = isDry(chain) && backups.length ? backups : [null, ...backups];
+  let firstErr = null;
+  for (const via of order) {
     try {
-      return await fetchChainVia(chain, address, range, "etherscan");
-    } catch (e2) {
-      throw new UpstreamError(`${e.message} (backup: ${e2.message})`, 502);
+      return via === "ankr" ? await fetchChainAnkr(chain, address, range) : await fetchChainVia(chain, address, range, via);
+    } catch (e) {
+      firstErr ??= e;
+      if (via === null) {
+        if (!backups.length || !OUT_OF_CREDITS.test(e.message)) throw e;
+        dryUntil.set(chain, Date.now() + 15 * 60 * 1000);
+      } else if (NOT_COVERED.test(e.message)) skipUntil.set(`${via}:${chain}`, Date.now() + 60 * 60 * 1000);
     }
   }
+  throw new UpstreamError(`${firstErr?.message ?? "Unavailable"} (backups busy too)`, 502);
 }
 
 async function fetchChainVia(chain, address, range, via) {
@@ -277,7 +296,8 @@ export async function fetchHoldings(chain, address) {
     return { holdings: out, ens: null };
   }
   if (c.source === "etherscan" || (canBackup(chain) && isDry(chain))) {
-    const body = await getJson(`${accountUrl(chain, "balance", address, "etherscan")}&tag=latest`, { timeoutMs: 10000 }).catch(() => null);
+    const via = c.source === "etherscan" ? "etherscan" : backupsFor(chain).find((v) => v !== "ankr");
+    const body = await getJson(`${accountUrl(chain, "balance", address, via)}&tag=latest`, { timeoutMs: 10000 }).catch(() => null);
     const amount = toUnits(body?.result ?? 0, 18);
     if (!(amount > 0)) return { holdings: [], ens: null };
     const p = await getJson(`https://coins.llama.fi/prices/current/${c.native.id}`, { timeoutMs: 8000 }).catch(() => null);

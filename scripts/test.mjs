@@ -665,3 +665,31 @@ test("an incomplete statement (some chains missing) can't join the board", async
   const W = "0x00000000000000000000000000000000000000b9";
   await assert.rejects(joinBoard(signShare({ w: W, a: "x", t: "crab", v: 100, x: 1, c: "Base", p: String(new Date().getUTCFullYear()), e: 1 }), own(W)), /incomplete/);
 });
+
+test("Blockscout out of credits: Ethereum falls back to Routescan (no key needed)", async () => {
+  const { fetchChain } = await import("../core/fetch.mjs");
+  const W = "0x00000000000000000000000000000000000000c7", T = Date.UTC(2026, 3, 1) / 1000;
+  const hits = [];
+  const real = globalThis.fetch, oldBs = process.env.BLOCKSCOUT_API_KEY, oldEs = process.env.ETHERSCAN_API_KEY;
+  process.env.BLOCKSCOUT_API_KEY = "x"; delete process.env.ETHERSCAN_API_KEY;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    const json = (b) => ({ ok: true, status: 200, json: async () => b });
+    if (u.includes("api.blockscout.com")) { hits.push("blockscout"); return json({ status: "0", message: "NOTOK", result: "Out of credits" }); }
+    if (u.includes("api.routescan.io")) {
+      hits.push("routescan");
+      if (u.includes("action=txlist&") && !u.includes("sort=asc")) return json({ status: "1", message: "OK", result: [{ hash: "0x1", from: "0xaa", to: W, value: "1000000000000000000", timeStamp: String(T), isError: "0", gasUsed: "21000", gasPrice: "1" }] });
+      return json({ status: "0", message: "No transactions found", result: [] });
+    }
+    return json({});
+  };
+  try {
+    const c = await fetchChain("ethereum", W, { from: T - 10, to: T + 10, deadline: Infinity });
+    assert.equal(c.moves.length, 1, "the transfer came from the backup");
+    assert.ok(hits.includes("blockscout") && hits.includes("routescan"));
+  } finally {
+    globalThis.fetch = real;
+    if (oldBs === undefined) delete process.env.BLOCKSCOUT_API_KEY; else process.env.BLOCKSCOUT_API_KEY = oldBs;
+    if (oldEs !== undefined) process.env.ETHERSCAN_API_KEY = oldEs;
+  }
+});
