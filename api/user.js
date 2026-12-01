@@ -49,7 +49,7 @@ h1{font-family:"Archivo Black",sans-serif;font-size:clamp(40px,8vw,72px);margin:
 .card{width:100%;max-width:820px;border-radius:20px;box-shadow:0 20px 60px #0008;margin-top:10px}
 .cta{display:inline-block;margin-top:30px;background:#d4ff3a;color:#0b1020;font-weight:800;padding:14px 26px;border-radius:999px;text-decoration:none}
 .home{display:block;margin-top:16px;color:#fff;opacity:.7}
-</style></head><body><main class="wrap">
+</style><script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script><script defer src="/_vercel/insights/script.js"></script></head><body><main class="wrap">
 <img class="av" src="/creatures/${esc(avatar)}.svg" alt="${esc(tierByKey(avatar).name)}">
 <h1>${esc(p.name)}</h1>
 ${p.x ? `<p class="x"><a style="color:#d4ff3a" href="https://x.com/${esc(p.x)}" rel="nofollow noopener" target="_blank">@${esc(p.x)}</a> <small>(not verified)</small></p>` : ""}
