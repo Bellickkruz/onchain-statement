@@ -146,7 +146,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .btn-lime { background: var(--lime); color: var(--ink); }
 .join-box { margin-top: 18px; }
 .join-box p { margin: 8px 0 0; min-height: 1em; }
-.ref-box { margin-top: 18px; background: #ffffff10; border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
+.ref-box { margin-top: 18px; background: #160f3ced; backdrop-filter: blur(8px); border: 1px solid #ffffff25; border-radius: 16px; padding: 14px; }
 .ref-row { display: flex; gap: 8px; margin: 8px 0 6px; }
 .ref-row input { flex: 1; min-width: 0; font: 13px var(--mono); border: 0; border-radius: 10px; padding: 10px; background: #fff; color: var(--ink); }
 .ref-row .btn { padding: 10px 16px; }
@@ -378,7 +378,7 @@ body.calm .tilt { transform: none !important; }
 .v-chain-opt[hidden] { display: none; }
 
 /* Remembered wallets */
-.welcome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; max-width: 760px; margin: 0 auto 16px; padding: 14px 18px; border-radius: 18px; background: #c6ff3a14; border: 1px solid #d4ff3a66; text-align: left; }
+.welcome { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; max-width: 760px; margin: 0 auto 16px; padding: 14px 18px; border-radius: 18px; background: #141a4aee; backdrop-filter: blur(8px); border: 1px solid #d4ff3a66; text-align: left; }
 .welcome[hidden] { display: none; }
 .welcome-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .welcome-text b { font-size: 18px; word-break: break-all; }
