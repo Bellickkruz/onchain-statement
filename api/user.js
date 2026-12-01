@@ -1,6 +1,6 @@
 // GET /u/<name>  ->  a public profile page: avatar, name, X handle (not verified), tier, rank and latest card.
 import * as store from "../core/store.mjs";
-import { profileByName } from "../core/profiles.mjs";
+import { profileByName, publicProfile } from "../core/profiles.mjs";
 import { rankOf } from "../core/board.mjs";
 import { refCodeFor } from "../core/links.mjs";
 import { tierByKey } from "../core/tiers.mjs";
@@ -25,6 +25,7 @@ export default async function handler(req, res) {
   let stats = null;
   try { stats = entry ? JSON.parse((await store.get(`prof:${entry}`)) ?? "null") : null; } catch { stats = null; }
   const tier = tierByKey(stats?.tier ?? p.best);
+  const referrals = (await publicProfile(p.name).catch(() => null))?.referrals ?? 0;
   const avatar = p.avatar ?? tier.key;
   const ref = p.wallets[0] ? refCodeFor(p.wallets[0]) : "";
   const img = p.share ? `${site}/api/card?id=${p.share}` : null;
@@ -57,6 +58,7 @@ ${p.x ? `<p class="x"><a style="color:#d4ff3a" href="https://x.com/${esc(p.x)}" 
   ${rank ? `<div class="stat"><span>Biggest Fish ${y}</span><b>#${rank}</b></div>` : ""}
   ${volume ? `<div class="stat"><span>Volume</span><b>${esc(money(volume))}</b></div>` : ""}
   ${stats?.c ? `<div class="stat"><span>Top chain</span><b>${esc(stats.c)}</b></div>` : ""}
+  <div class="stat"><span>Referrals</span><b>${referrals}</b></div>
 </div>
 ${img ? `<img class="card" src="${esc(img)}" alt="${esc(p.name)}'s Onchain Wrapped card">` : ""}
 <a class="cta" href="${esc(site)}/${ref ? `?r=${esc(ref)}` : ""}">What sea creature are you? →</a>

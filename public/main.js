@@ -233,6 +233,7 @@ $("v-check").addEventListener("click", () => {
       if (verifyQueue.length) { $("v-msg").textContent = "✓ Proven. Now the next wallet."; newChallenge(); return; }
       $("verify").hidden = true;
       join(false);
+      if (afterVerify) { const f = afterVerify; afterVerify = null; setTimeout(f, 300); }
     } catch (e) {
       clearInterval(polling);
       $("v-msg").textContent = e.message || "Couldn't check right now.";
@@ -344,72 +345,144 @@ $("me-copy").addEventListener("click", async () => {
 });
 
 // Soft profile: once every wallet here is proven, the person can pick a display name.
+// ---------- Soft profile: a compact summary, an editor, add-a-wallet, and "My profile" from anywhere ----------
 const TIER_KEYS = ["plankton", "shrimp", "crab", "octopus", "fish", "dolphin", "shark", "whale", "humpback"];
+const PROFILE = "os_profile";
+const savedProfile = () => { try { return JSON.parse(store.get(PROFILE) || "null"); } catch { return null; } };
+const keepProfile = (p) => { store.set(PROFILE, JSON.stringify(p)); $("nav-profile").hidden = false; };
+// What the box is working on: wallets to prove/save, best tier reached, the signed statement (if any).
+let pf = null;
 let avatarPick = null;
-function drawAvatars(best) {
-  const max = Math.max(TIER_KEYS.indexOf(best), TIER_KEYS.indexOf(current?.tier?.key ?? "plankton"));
+let afterVerify = null;
+const pageUrl = (name) => `${location.origin}/u/${encodeURIComponent(name)}`;
+
+function drawAvatars() {
+  const max = Math.max(TIER_KEYS.indexOf(pf?.best ?? "plankton"), TIER_KEYS.indexOf(pf?.tier ?? "plankton"));
   $("avatars").replaceChildren(...TIER_KEYS.map((k, i) => {
     const b = el("button");
     b.type = "button";
     b.setAttribute("role", "radio");
     b.title = i <= max ? k : `Reach ${k} to unlock`;
     b.disabled = i > max;
-    b.setAttribute("aria-checked", String(k === (avatarPick ?? current?.tier?.key)));
+    b.setAttribute("aria-checked", String(k === (avatarPick ?? pf?.tier)));
     const im = el("img");
     im.src = `/creatures/${k}.svg`;
     im.alt = k;
     b.append(im);
-    b.onclick = () => { avatarPick = k; drawAvatars(best); };
+    b.onclick = () => { avatarPick = k; drawAvatars(); };
     return b;
   }));
 }
-function showPageLink(name) {
-  $("page-row").hidden = !name;
-  if (!name) return;
-  const link = `${location.origin}/u/${encodeURIComponent(name)}`;
-  $("page-link").value = link;
-  $("page-open").href = link;
+function pfView(mode) {
+  $("pf-summary").hidden = mode !== "summary";
+  $("pf-edit").hidden = mode !== "edit";
+  $("pf-add").hidden = mode !== "add";
 }
-$("page-copy").addEventListener("click", async () => {
-  await navigator.clipboard.writeText($("page-link").value).catch(() => {});
-  $("page-copy").textContent = "Copied!";
-  setTimeout(() => ($("page-copy").textContent = "Copy"), 1500);
-});
+function fillSummary(p) {
+  $("pf-av").src = `/creatures/${p.avatar ?? p.best ?? pf?.tier ?? "plankton"}.svg`;
+  $("pf-name").textContent = p.name;
+  const bits = [p.x ? `@${p.x} (not verified)` : null, p.referrals != null ? `${p.referrals} referral${p.referrals === 1 ? "" : "s"}` : null].filter(Boolean);
+  $("pf-x").textContent = bits.join(" · ");
+  $("pf-view").href = pageUrl(p.name);
+}
+// Open the box for this context. With a profile: summary first. Without: the editor.
+function openProfile(ctx) {
+  pf = ctx;
+  avatarPick = ctx.profile?.avatar ?? null;
+  $("name-input").value = ctx.profile?.name ?? "";
+  $("x-input").value = ctx.profile?.x ? `@${ctx.profile.x}` : "";
+  $("name-hint").textContent = ctx.profile ? "Change your name, X handle or avatar." : "Pick a name to show instead of your wallet address on the leaderboard and your shared card. You also get your own profile page.";
+  $("pf-cancel").hidden = !ctx.profile;
+  drawAvatars();
+  $("name-msg").textContent = "";
+  if (ctx.profile) { fillSummary(ctx.profile); pfView("summary"); } else pfView("edit");
+  $("name-box").hidden = false;
+}
+// From a statement: show the box once every wallet is proven (or a profile exists).
 function showNameBox() {
   const s = current;
   if (!s || s.source === "demo") { $("name-box").hidden = true; return; }
   const wallets = s.addresses ?? [s.address];
   const proven = wallets.every((a) => proofs[a]);
-  $("name-box").hidden = !proven && !s.profileName;
-  $("name-input").value = s.profile?.name ?? s.profileName ?? "";
-  $("x-input").value = s.profile?.x ? `@${s.profile.x}` : "";
-  avatarPick = s.profile?.avatar ?? null;
-  drawAvatars(s.profile?.best ?? "plankton");
-  showPageLink(s.profile?.name ?? s.profileName);
-  $("name-hint").textContent = s.profileName ? "Your name shows on the leaderboard, your shared card and your profile page. You can change it." : "Pick a name to show instead of your wallet address on the leaderboard and your shared card, and get your own profile page.";
-  $("name-msg").textContent = "";
+  if (!proven && !s.profile) { $("name-box").hidden = true; return; }
+  if (s.profile) keepProfile({ ...s.profile, wallets: [...new Set([...(savedProfile()?.wallets ?? []), ...wallets.filter((a) => proofs[a])])] });
+  openProfile({ wallets, tier: s.tier?.key, best: s.profile?.best, share: s.share, profile: s.profile ? { ...s.profile, referrals: s.referrals } : null });
+  // New wallet in this statement that isn't in the profile yet: nudge to add it.
+  if (s.profile && !proven) $("name-msg").textContent = "This statement has a wallet that isn't proven yet. Tap Edit profile, then Save, to prove it and add it to your profile.";
 }
+
+$("pf-close").addEventListener("click", () => { if (!$("pf-modal").hidden) closeModal(); else $("name-box").hidden = true; });
+$("pf-edit-btn").addEventListener("click", () => pfView("edit"));
+$("pf-cancel").addEventListener("click", () => (pf?.profile ? pfView("summary") : null));
+$("pf-add-btn").addEventListener("click", () => { pfView("add"); $("pf-add-input").focus(); });
+$("pf-add-cancel").addEventListener("click", () => pfView("summary"));
+$("pf-add-go").addEventListener("click", () => {
+  const w = $("pf-add-input").value.trim();
+  if (!isAddr(w) && !/\.eth$/i.test(w)) { $("name-msg").textContent = "Paste a 0x…, ENS or Solana address."; return; }
+  const wallets = [...new Set([...(pf?.wallets ?? []), w])].slice(0, MAX_WALLETS);
+  closeModal();
+  fillForm(wallets);
+  $("name-msg").textContent = "";
+  run(wallets.join(","), $("from").value, $("to").value);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+});
+
 $("name-save").addEventListener("click", async () => {
-  const s = current;
-  if (!s) return;
-  const wallets = s.addresses ?? [s.address];
+  if (!pf) return;
+  const wallets = pf.wallets;
   const missing = wallets.filter((a) => !proofs[a]);
-  if (missing.length) { startVerify(missing); return; }
+  if (missing.length) {
+    if (!current || $("pf-modal").hidden === false) { $("name-msg").textContent = "To edit from this device, open your statement and prove your wallet first."; return; }
+    afterVerify = () => $("name-save").click();
+    startVerify(missing);
+    return;
+  }
   $("name-msg").textContent = "Saving…";
   try {
-    const res = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])), name: $("name-input").value, x: $("x-input").value, avatar: avatarPick ?? s.tier?.key ?? null, share: s.share }) });
+    const res = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])), name: $("name-input").value, x: $("x-input").value, avatar: avatarPick ?? pf.profile?.avatar ?? pf.tier ?? null, share: pf.share }) });
     const r = await res.json();
-    if (res.status === 403 && r.unproven?.length) { r.unproven.forEach((a) => delete proofs[a]); startVerify(r.unproven); $("name-msg").textContent = ""; return; }
+    if (res.status === 403 && r.unproven?.length) { r.unproven.forEach((a) => delete proofs[a]); afterVerify = () => $("name-save").click(); startVerify(r.unproven); $("name-msg").textContent = ""; return; }
     if (!res.ok) throw new Error(r.error);
-    s.profileName = r.name;
-    s.profile = { name: r.name, x: r.x, avatar: r.avatar, best: r.best };
-    showPageLink(r.name);
-    $("name-msg").textContent = `✓ Saved. You're "${r.name}" on the board, and this is your profile page. Your shared card uses the name from your next statement.`;
+    const profile = { name: r.name, x: r.x, avatar: r.avatar, best: r.best, referrals: pf.profile?.referrals ?? current?.referrals ?? null };
+    pf.profile = profile;
+    if (current) { current.profileName = r.name; current.profile = profile; }
+    keepProfile({ ...profile, wallets: [...new Set([...(savedProfile()?.wallets ?? []), ...wallets])] });
+    fillSummary(profile);
+    pfView("summary");
+    $("name-msg").textContent = "✓ Saved. Your shared card uses the new name from your next statement.";
     loadBoard();
   } catch (e) {
     $("name-msg").textContent = e.message || "Couldn't save that right now.";
   }
 });
+
+// "My profile" from anywhere: the same box in a modal, filled from this browser.
+function openModal() {
+  const p = savedProfile();
+  if (!p) return;
+  $("pf-modal-card").append($("name-box"));
+  $("pf-modal").hidden = false;
+  openProfile({ wallets: p.wallets ?? [], tier: p.best, best: p.best, share: null, profile: p });
+  fetch(`/api/profile?name=${encodeURIComponent(p.name)}`).then((r) => (r.ok ? r.json() : null)).then((fresh) => {
+    if (!fresh) return;
+    const merged = { ...p, ...fresh };
+    keepProfile(merged);
+    pf.profile = merged;
+    pf.best = merged.best;
+    fillSummary(merged);
+    drawAvatars();
+  }).catch(() => {});
+}
+function closeModal() {
+  if ($("pf-modal").hidden) return;
+  $("name-slot").append($("name-box"));
+  $("pf-modal").hidden = true;
+  if (current) showNameBox(); else $("name-box").hidden = true;
+}
+$("nav-profile").addEventListener("click", (e) => { e.preventDefault(); openModal(); });
+$("pf-modal").addEventListener("click", (e) => { if (e.target === $("pf-modal")) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+$("nav-profile").hidden = !savedProfile();
 
 function render(s) {
   current = s;

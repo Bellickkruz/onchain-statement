@@ -10,7 +10,7 @@
 <body>
   <header class="top">
     <a class="logo" href="/"><span class="logo-mark">≋</span> Onchain Statement</a>
-    <nav class="top-nav"><a href="#leaderboard">Leaderboard</a><span class="top-note">Read-only · no wallet connect · free</span></nav>
+    <nav class="top-nav"><a href="#" id="nav-profile" hidden>My profile</a><a href="#leaderboard">Leaderboard</a><span class="top-note">Read-only · no wallet connect · free</span></nav>
   </header>
 
   <section class="hero" id="hero">
@@ -95,17 +95,33 @@
             <button class="btn btn-lime" id="v-check" type="button">I've sent it</button>
             <p class="muted" id="v-msg" role="status"></p>
           </div>
-          <div class="name-box" id="name-box" hidden>
+          <div id="name-slot"><div class="name-box" id="name-box" hidden>
+            <button class="pf-close" id="pf-close" type="button" aria-label="Close">×</button>
             <p class="kicker">Your profile</p>
-            <p class="muted small" id="name-hint">Show a name instead of your wallet address on the leaderboard and your shared card.</p>
-            <label class="name-label">Name<input id="name-input" maxlength="20" placeholder="e.g. reefrunner" spellcheck="false" autocomplete="off"></label>
-            <label class="name-label">X handle <span class="muted">(optional, shown as not verified)</span><input id="x-input" maxlength="16" placeholder="@yourhandle" spellcheck="false" autocomplete="off"></label>
-            <p class="name-label">Avatar <span class="muted">(any creature you've reached)</span></p>
-            <div class="avatars" id="avatars" role="radiogroup" aria-label="Avatar"></div>
-            <button id="name-save" class="btn btn-lime" type="button">Save profile</button>
+            <div class="pf-summary" id="pf-summary">
+              <img class="pf-av" id="pf-av" alt="">
+              <div class="pf-who"><b id="pf-name"></b><span class="muted" id="pf-x"></span></div>
+              <div class="pf-actions">
+                <a class="btn btn-lime" id="pf-view" target="_blank" rel="noopener">View my page</a>
+                <button class="btn btn-ghost" id="pf-edit-btn" type="button">Edit profile</button>
+                <button class="btn btn-ghost" id="pf-add-btn" type="button">+ Add a wallet</button>
+              </div>
+            </div>
+            <div class="pf-edit" id="pf-edit">
+              <p class="muted small" id="name-hint"></p>
+              <label class="name-label">Name<input id="name-input" maxlength="20" placeholder="e.g. reefrunner" spellcheck="false" autocomplete="off"></label>
+              <label class="name-label">X handle <span class="muted">(optional, shown as not verified)</span><input id="x-input" maxlength="16" placeholder="@yourhandle" spellcheck="false" autocomplete="off"></label>
+              <p class="name-label">Avatar <span class="muted">(any creature you've reached)</span></p>
+              <div class="avatars" id="avatars" role="radiogroup" aria-label="Avatar"></div>
+              <div class="pf-actions"><button id="name-save" class="btn btn-lime" type="button">Save profile</button><button class="btn btn-ghost" id="pf-cancel" type="button">Cancel</button></div>
+            </div>
+            <div class="pf-add" id="pf-add" hidden>
+              <p class="muted small">Paste the wallet to add. We'll load your statement with it included, then you prove it with the same send-to-yourself check, and it joins your profile and your board entry.</p>
+              <div class="ref-row"><input id="pf-add-input" placeholder="0x…, ENS or Solana address" spellcheck="false" autocomplete="off"><button class="btn btn-lime" id="pf-add-go" type="button">Add</button></div>
+              <button class="linkish" id="pf-add-cancel" type="button">Cancel</button>
+            </div>
             <p class="muted small" id="name-msg" role="status"></p>
-            <div class="ref-row" id="page-row" hidden><input id="page-link" readonly><button id="page-copy" class="btn btn-ghost" type="button">Copy</button><a class="btn btn-ghost" id="page-open" target="_blank" rel="noopener">Open</a></div>
-          </div>
+          </div></div>
           <a class="see-board" href="#leaderboard">See the leaderboard ↓</a>
         </div>
         <div class="ref-box" id="me-box">
@@ -251,5 +267,6 @@
   <footer class="site-foot">Prices from DefiLlama on the day each transfer happened · Data from Blockscout · Not financial advice</footer>
   <button class="calm-toggle" id="calm-toggle" type="button" aria-pressed="false" title="Turn the animations on or off">🌊 Calm mode</button>
   <script type="module" src="/main.js"></script>
+  <div class="modal" id="pf-modal" hidden><div class="modal-card" id="pf-modal-card"></div></div>
 </body>
 </html>

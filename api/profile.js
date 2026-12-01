@@ -1,10 +1,15 @@
 // POST /api/profile  { "wallets": ["0x…"], "proofs": { "0x…": "<ownership proof>" }, "name": "bellick" }
 // Sets the display name shown on the leaderboard and on shared cards. Needs a proof for every wallet.
-import { saveProfile } from "../core/profiles.mjs";
-import { send } from "./_util.js";
+import { publicProfile, saveProfile } from "../core/profiles.mjs";
+import { query, send } from "./_util.js";
 
+// GET /api/profile?name=bellick  ->  the public side of a profile (no wallet addresses).
 export default async function handler(req, res) {
-  if (req.method !== "POST") return send(res, 405, { error: "POST only" });
+  if (req.method === "GET") {
+    const p = await publicProfile(query(req).get("name")).catch(() => null);
+    return p ? send(res, 200, p, undefined, { "cache-control": "no-store" }) : send(res, 404, { error: "No such profile" });
+  }
+  if (req.method !== "POST") return send(res, 405, { error: "GET or POST" });
   let body = "";
   for await (const chunk of req) {
     body += chunk;

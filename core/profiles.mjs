@@ -62,6 +62,16 @@ export async function namesFor(wallets) {
 // Create or update the profile for these wallets. Every wallet needs an ownership proof.
 // Proven wallets are added to the profile (a wallet moves here if it was in another profile:
 // proving it shows you own it).
+// What anyone may see about a profile (no wallet addresses). Referrals add up across its wallets.
+export async function publicProfile(name) {
+  const p = await profileByName(name);
+  if (!p) return null;
+  const y = new Date().getUTCFullYear();
+  let referrals = 0;
+  for (const w of p.wallets) referrals += (await store.zscore(`lb:ref:${y}`, w)) ?? 0;
+  return { name: p.name, x: p.x, avatar: p.avatar, best: p.best, share: p.share, referrals, wallets: p.wallets.length };
+}
+
 export async function profileByName(name) {
   const id = await store.get(`pn:${String(name ?? "").trim().toLowerCase()}`);
   return id ? parse(await store.get(`pf:${id}`)) : null;

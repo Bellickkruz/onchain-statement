@@ -640,6 +640,11 @@ test("profiles v2: X handle, avatar you've reached, and a public page", async ()
   assert.ok(page.body.includes("/creatures/octopus.svg"));
   assert.ok(page.body.includes(`/api/card?id=${p.share}`));
   assert.ok(!page.body.includes(W), "no wallet address on the page");
+  assert.ok(/Referrals<\/span><b>\d+<\/b>/.test(page.body), "referrals shown on the page");
+  const { publicProfile } = await import("../core/profiles.mjs");
+  const pub = await publicProfile("tidepool");
+  assert.equal(pub.referrals, 0);
+  assert.equal(JSON.stringify(pub).includes(W), false, "the public profile has no addresses");
   const missing = await render("/api/user?n=%3Cscript%3E");
   assert.ok(!missing.body.includes("<script>"), "names are escaped");
 });
