@@ -36,9 +36,17 @@ const nativeAsset = (chain) => ({ id: CHAINS[chain].native.id, symbol: CHAINS[ch
 // Blockscout: with BLOCKSCOUT_API_KEY we use its universal API (one host, chain picked by id);
 // without it, each chain's own explorer (fine for a few lookups, rate-limited for servers).
 const bsKey = () => process.env.BLOCKSCOUT_API_KEY;
-function accountUrl(chain, action, address) {
+// Backup: when Blockscout's daily credits run out, Etherscan V2 (free key) serves the chains it covers.
+// After an "out of credits", that chain goes straight to Etherscan for 15 minutes.
+const esKey = () => process.env.ETHERSCAN_API_KEY;
+const dryUntil = new Map();
+const OUT_OF_CREDITS = /out of credits|credits|too many requests|rate limit|limit (reached|exhausted)/i;
+const isDry = (chain) => (dryUntil.get(chain) ?? 0) > Date.now();
+const canBackup = (chain) => CHAINS[chain].source === "blockscout" && !!esKey() && !!CHAINS[chain].chainId;
+
+function accountUrl(chain, action, address, via = null) {
   const c = CHAINS[chain];
-  if (c.source === "etherscan") return `https://api.etherscan.io/v2/api?chainid=${c.chainId}&apikey=${process.env.ETHERSCAN_API_KEY}&module=account&action=${action}&address=${address}`;
+  if (via === "etherscan" || c.source === "etherscan") return `https://api.etherscan.io/v2/api?chainid=${c.chainId}&apikey=${esKey()}&module=account&action=${action}&address=${address}`;
   if (bsKey() && !c.paidOnBlockscout) return `https://api.blockscout.com/v2/api?chain_id=${c.chainId}&apikey=${bsKey()}&module=account&action=${action}&address=${address}`;
   return `${c.blockscout}/api?module=account&action=${action}&address=${address}`;
 }
@@ -52,8 +60,8 @@ export function bsRest(chain, path) {
 // Newest first, stopping once rows are older than `from`.
 // `deadline` (ms timestamp) stops paging early on huge wallets so the server answers in time;
 // the chain is then flagged as partial.
-async function listAll(chain, action, address, from, deadline = Infinity) {
-  const base = `${accountUrl(chain, action, address)}&sort=desc&offset=${PAGE}`;
+async function listAll(chain, action, address, from, deadline = Infinity, via = null) {
+  const base = `${accountUrl(chain, action, address, via)}&sort=desc&offset=${PAGE}`;
   const rows = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const body = await getJson(`${base}&page=${page}`, { timeoutMs: 15000 });
@@ -69,9 +77,9 @@ async function listAll(chain, action, address, from, deadline = Infinity) {
   return { rows, partial: true };
 }
 
-async function firstSeen(chain, address) {
+async function firstSeen(chain, address, via = null) {
   try {
-    const body = await getJson(`${accountUrl(chain, "txlist", address)}&sort=asc&page=1&offset=1`, { timeoutMs: 10000 });
+    const body = await getJson(`${accountUrl(chain, "txlist", address, via)}&sort=asc&page=1&offset=1`, { timeoutMs: 10000 });
     const t = Array.isArray(body?.result) ? body.result[0] : null;
     return t ? Number(t.timeStamp) : null;
   } catch {
@@ -84,17 +92,32 @@ async function firstSeen(chain, address) {
 export async function fetchChain(chain, address, range) {
   if (CHAINS[chain].svm) return fetchChainSolana(address, range);
   if (sourceOf(CHAINS[chain]) === "ankr") return fetchChainAnkr(chain, address, range);
+  if (canBackup(chain) && isDry(chain)) return fetchChainVia(chain, address, range, "etherscan");
+  try {
+    return await fetchChainVia(chain, address, range, null);
+  } catch (e) {
+    if (!canBackup(chain) || !OUT_OF_CREDITS.test(e.message)) throw e;
+    dryUntil.set(chain, Date.now() + 15 * 60 * 1000);
+    try {
+      return await fetchChainVia(chain, address, range, "etherscan");
+    } catch (e2) {
+      throw new UpstreamError(`${e.message} (backup: ${e2.message})`, 502);
+    }
+  }
+}
+
+async function fetchChainVia(chain, address, range, via) {
   const { from, to, deadline } = range;
   const me = address.toLowerCase();
   const c = CHAINS[chain];
   const none = () => ({ rows: [], partial: false });
   const [txs, internals, tokens, nft721, nft1155, since] = await Promise.all([
-    listAll(chain, "txlist", me, from, deadline),
-    listAll(chain, "txlistinternal", me, from, deadline).catch(none),
-    listAll(chain, "tokentx", me, from, deadline),
-    listAll(chain, "tokennfttx", me, from, deadline).catch(none),
-    listAll(chain, "token1155tx", me, from, deadline).catch(none),
-    firstSeen(chain, me),
+    listAll(chain, "txlist", me, from, deadline, via),
+    listAll(chain, "txlistinternal", me, from, deadline, via).catch(none),
+    listAll(chain, "tokentx", me, from, deadline, via),
+    listAll(chain, "tokennfttx", me, from, deadline, via).catch(none),
+    listAll(chain, "token1155tx", me, from, deadline, via).catch(none),
+    firstSeen(chain, me, via),
   ]);
   const inRange = (r) => {
     const ts = Number(r.timeStamp);
@@ -253,8 +276,8 @@ export async function fetchHoldings(chain, address) {
     }
     return { holdings: out, ens: null };
   }
-  if (c.source === "etherscan") {
-    const body = await getJson(`${accountUrl(chain, "balance", address)}&tag=latest`, { timeoutMs: 10000 }).catch(() => null);
+  if (c.source === "etherscan" || (canBackup(chain) && isDry(chain))) {
+    const body = await getJson(`${accountUrl(chain, "balance", address, "etherscan")}&tag=latest`, { timeoutMs: 10000 }).catch(() => null);
     const amount = toUnits(body?.result ?? 0, 18);
     if (!(amount > 0)) return { holdings: [], ens: null };
     const p = await getJson(`https://coins.llama.fi/prices/current/${c.native.id}`, { timeoutMs: 8000 }).catch(() => null);
