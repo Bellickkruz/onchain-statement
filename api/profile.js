@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   }
   try {
     const q = JSON.parse(body || "{}");
-    send(res, 200, await saveProfile({ wallets: q.wallets, proofs: q.proofs, name: q.name }), undefined, { "cache-control": "no-store" });
+    send(res, 200, await saveProfile({ wallets: q.wallets, proofs: q.proofs, name: q.name, x: q.x, avatar: q.avatar, share: q.share }), undefined, { "cache-control": "no-store" });
   } catch (e) {
     send(res, e.status >= 400 && e.status < 500 ? e.status : 502, { error: e.message || "Couldn't save that right now", ...(e.unproven ? { unproven: e.unproven } : {}) });
   }

@@ -20,6 +20,7 @@ import joinApi from "./api/join.js";
 import coins from "./api/coins.js";
 import verifyApi from "./api/verify.js";
 import profileApi from "./api/profile.js";
+import userPage from "./api/user.js";
 
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ttf": "font/ttf", ".txt": "text/plain", ".webp": "image/webp", ".jpg": "image/jpeg" };
@@ -36,6 +37,7 @@ export function startServer(port = Number(process.env.PORT ?? 3000)) {
       if (url.pathname === "/api/verify") return await verifyApi(req, res);
       if (url.pathname === "/api/profile") return await profileApi(req, res);
       if (url.pathname.startsWith("/s/") || url.pathname === "/api/share") return share(req, res);
+      if (url.pathname.startsWith("/u/") || url.pathname === "/api/user") return await userPage(req, res);
       const rel = url.pathname === "/" ? "index.html" : normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "");
       const file = join(PUBLIC, rel);
       if (!file.startsWith(PUBLIC)) throw Object.assign(new Error("Forbidden"), { status: 403 });

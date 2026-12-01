@@ -617,3 +617,29 @@ test("soft profiles: proven wallets pick a unique name; the board shows it, neve
   assert.equal(row.profile, true);
   assert.equal("address" in row, false);
 });
+
+test("profiles v2: X handle, avatar you've reached, and a public page", async () => {
+  const { saveProfile, profileByName } = await import("../core/profiles.mjs");
+  const { default: userPage } = await import("../api/user.js");
+  const y = String(new Date().getUTCFullYear());
+  const W = "0x00000000000000000000000000000000000000a7";
+  const stmt = signShare({ w: W, a: "0x0000…00a7", t: "dolphin", v: 150000, x: 40, c: "Base", p: y });
+  await assert.rejects(saveProfile({ wallets: [W], proofs: own(W), name: "tidepool", x: "not a handle!" }), /X handle/);
+  await assert.rejects(saveProfile({ wallets: [W], proofs: own(W), name: "tidepool", avatar: "whale", share: stmt }), /reached/, "can't pick a creature above your tier");
+  const r = await saveProfile({ wallets: [W], proofs: own(W), name: "tidepool", x: "@tide_pool", avatar: "shark".replace("shark", "octopus"), share: stmt });
+  assert.equal(r.x, "tide_pool");
+  assert.equal(r.avatar, "octopus");
+  assert.equal(r.best, "dolphin");
+  const p = await profileByName("TIDEPOOL");
+  assert.equal(p.v, 2);
+  assert.ok(p.share, "the card is remembered for the page");
+  await joinBoard(stmt, own(W));
+  const render = async (url) => { let out = { code: 0, body: "" }; await userPage({ url, headers: { host: "example.com" } }, { setHeader() {}, writeHead(c) { out.code = c; }, set statusCode(c) { out.code = c; }, end(b) { out.body = String(b); } }); return out; };
+  const page = await render("/api/user?n=tidepool");
+  assert.ok(page.body.includes("tidepool") && page.body.includes("@tide_pool") && page.body.includes("not verified"));
+  assert.ok(page.body.includes("/creatures/octopus.svg"));
+  assert.ok(page.body.includes(`/api/card?id=${p.share}`));
+  assert.ok(!page.body.includes(W), "no wallet address on the page");
+  const missing = await render("/api/user?n=%3Cscript%3E");
+  assert.ok(!missing.body.includes("<script>"), "names are escaped");
+});

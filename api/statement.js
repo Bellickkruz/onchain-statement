@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { buildStatement } from "../core/statement.mjs";
 import { recordReferral, referralCount } from "../core/board.mjs";
 import { refOwner, saveRefCode, saveShare } from "../core/links.mjs";
-import { profileOfWallet } from "../core/profiles.mjs";
+import { noteStatement, profileOfWallet } from "../core/profiles.mjs";
 import { readShare, signShare } from "../core/share.mjs";
 import { query, send } from "./_util.js";
 
@@ -44,8 +44,10 @@ export default async function handler(req, res) {
         const p = await profileOfWallet(s.address);
         if (p?.name) {
           s.profileName = p.name;
+          s.profile = { name: p.name, x: p.x, avatar: p.avatar, best: p.best };
           const card = readShare(s.share);
           if (card) s.share = signShare({ ...card, a: p.name });
+          await noteStatement(s.address, s.share);
         }
       }
       // Short codes for public links, so they never show wallet addresses.

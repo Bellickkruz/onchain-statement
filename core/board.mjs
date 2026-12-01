@@ -73,7 +73,7 @@ export async function joinBoard(token, proofs = {}) {
   return { ok: true, rank: await rankOf(me) };
 }
 
-async function rankOf(address) {
+export async function rankOf(address) {
   const top = await store.ztop(`lb:vol:${year()}`, 1000);
   const i = top.findIndex((t) => t.member === address);
   return i < 0 ? null : i + 1;

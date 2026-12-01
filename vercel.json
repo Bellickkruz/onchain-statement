@@ -15,6 +15,10 @@
     {
       "source": "/s/:d",
       "destination": "/api/share?d=:d"
+    },
+    {
+      "source": "/u/:n",
+      "destination": "/api/user?n=:n"
     }
   ]
 }

@@ -344,14 +344,49 @@ $("me-copy").addEventListener("click", async () => {
 });
 
 // Soft profile: once every wallet here is proven, the person can pick a display name.
+const TIER_KEYS = ["plankton", "shrimp", "crab", "octopus", "fish", "dolphin", "shark", "whale", "humpback"];
+let avatarPick = null;
+function drawAvatars(best) {
+  const max = Math.max(TIER_KEYS.indexOf(best), TIER_KEYS.indexOf(current?.tier?.key ?? "plankton"));
+  $("avatars").replaceChildren(...TIER_KEYS.map((k, i) => {
+    const b = el("button");
+    b.type = "button";
+    b.setAttribute("role", "radio");
+    b.title = i <= max ? k : `Reach ${k} to unlock`;
+    b.disabled = i > max;
+    b.setAttribute("aria-checked", String(k === (avatarPick ?? current?.tier?.key)));
+    const im = el("img");
+    im.src = `/creatures/${k}.svg`;
+    im.alt = k;
+    b.append(im);
+    b.onclick = () => { avatarPick = k; drawAvatars(best); };
+    return b;
+  }));
+}
+function showPageLink(name) {
+  $("page-row").hidden = !name;
+  if (!name) return;
+  const link = `${location.origin}/u/${encodeURIComponent(name)}`;
+  $("page-link").value = link;
+  $("page-open").href = link;
+}
+$("page-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("page-link").value).catch(() => {});
+  $("page-copy").textContent = "Copied!";
+  setTimeout(() => ($("page-copy").textContent = "Copy"), 1500);
+});
 function showNameBox() {
   const s = current;
   if (!s || s.source === "demo") { $("name-box").hidden = true; return; }
   const wallets = s.addresses ?? [s.address];
   const proven = wallets.every((a) => proofs[a]);
   $("name-box").hidden = !proven && !s.profileName;
-  $("name-input").value = s.profileName ?? "";
-  $("name-hint").textContent = s.profileName ? "This name shows on the leaderboard and your shared card. You can change it." : "Show a name instead of your wallet address on the leaderboard and your shared card.";
+  $("name-input").value = s.profile?.name ?? s.profileName ?? "";
+  $("x-input").value = s.profile?.x ? `@${s.profile.x}` : "";
+  avatarPick = s.profile?.avatar ?? null;
+  drawAvatars(s.profile?.best ?? "plankton");
+  showPageLink(s.profile?.name ?? s.profileName);
+  $("name-hint").textContent = s.profileName ? "Your name shows on the leaderboard, your shared card and your profile page. You can change it." : "Pick a name to show instead of your wallet address on the leaderboard and your shared card, and get your own profile page.";
   $("name-msg").textContent = "";
 }
 $("name-save").addEventListener("click", async () => {
@@ -362,12 +397,14 @@ $("name-save").addEventListener("click", async () => {
   if (missing.length) { startVerify(missing); return; }
   $("name-msg").textContent = "Saving…";
   try {
-    const res = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])), name: $("name-input").value }) });
+    const res = await fetch("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])), name: $("name-input").value, x: $("x-input").value, avatar: avatarPick ?? s.tier?.key ?? null, share: s.share }) });
     const r = await res.json();
     if (res.status === 403 && r.unproven?.length) { r.unproven.forEach((a) => delete proofs[a]); startVerify(r.unproven); $("name-msg").textContent = ""; return; }
     if (!res.ok) throw new Error(r.error);
     s.profileName = r.name;
-    $("name-msg").textContent = `✓ Saved. You're "${r.name}" on the board. Your shared card uses it from your next statement.`;
+    s.profile = { name: r.name, x: r.x, avatar: r.avatar, best: r.best };
+    showPageLink(r.name);
+    $("name-msg").textContent = `✓ Saved. You're "${r.name}" on the board, and this is your profile page. Your shared card uses the name from your next statement.`;
     loadBoard();
   } catch (e) {
     $("name-msg").textContent = e.message || "Couldn't save that right now.";
@@ -712,15 +749,16 @@ async function loadBoard() {
       ? top.map((x) => { const sp = el("span"); sp.append(el("b", null, `#${x.rank}`), `${EMOJI[x.tier] ?? ""} ${x.name} · ${usd(x.volumeUsd, true)}`); return sp; })
       : [el("span", null, "No one yet. Be the first big fish.")]));
     $("top-fish").hidden = false;
-    const row = (rank, name, sub, value) => {
+    const row = (rank, name, sub, value, page) => {
       const li = el("li");
-      const nm = el("span", "nm", name);
+      const nm = el("span", "nm");
+      if (page) { const a = el("a", null, name); a.href = `/u/${encodeURIComponent(page)}`; nm.append(a); } else nm.append(name);
       if (sub) nm.append(el("small", null, sub));
       li.append(el("span", "rk", `#${rank}`), nm, el("span", "vl", value));
       return li;
     };
-    $("lb-volume").replaceChildren(...(b.volume.length ? b.volume.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`, [x.txCount ? `${x.txCount.toLocaleString()} txns` : null, x.topChain].filter(Boolean).join(" · "), usd(x.volumeUsd, true))) : [el("li", "empty", "No one yet. Be the first big fish.")]));
-    $("lb-refs").replaceChildren(...(b.referrers.length ? b.referrers.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`.trim(), null, `${x.referrals} 🔗`)) : [el("li", "empty", "No referrals yet. Share your link.")]));
+    $("lb-volume").replaceChildren(...(b.volume.length ? b.volume.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`, [x.txCount ? `${x.txCount.toLocaleString()} txns` : null, x.topChain].filter(Boolean).join(" · "), usd(x.volumeUsd, true), x.profile ? x.name : null)) : [el("li", "empty", "No one yet. Be the first big fish.")]));
+    $("lb-refs").replaceChildren(...(b.referrers.length ? b.referrers.slice(0, 20).map((x) => row(x.rank, `${EMOJI[x.tier] ?? ""} ${x.name}`.trim(), null, `${x.referrals} 🔗`, x.profile ? x.name : null)) : [el("li", "empty", "No referrals yet. Share your link.")]));
   } catch {
     $("lb-volume").replaceChildren(el("li", "empty", "Leaderboard unavailable right now."));
     $("lb-refs").replaceChildren();
