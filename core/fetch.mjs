@@ -276,8 +276,96 @@ async function fetchChainAnkr(chain, address, { from, to, deadline }) {
     const amount = t.valueRawInteger != null ? toUnits(t.valueRawInteger, Number(t.tokenDecimals ?? 18)) : Number(t.value ?? 0);
     moves.push({ chain, hash: t.transactionHash, ts, from: f, to: to_, dir: dir(f, to_), amount, asset: { id: `${c.llama}:${contract}`, symbol: t.tokenSymbol || "?", name: t.tokenName || "Unknown token", contract }, kind: "token" });
   }
+  const back = await nativeBack(chain, me, txs.rows.filter((t) => { const ts = num(t.timestamp); return ts >= from && ts <= to; }), moves, deadline);
+  moves.push(...back.moves);
   const all = [...txs.rows.map((t) => num(t.timestamp))].filter(Boolean);
-  return { chain, moves, gas, calls, nfts: [], sent, since: txs.partial || !all.length ? null : Math.min(...all), partial: txs.partial || tokens.partial };
+  return { chain, moves, gas, calls, nfts: [], sent, since: txs.partial || !all.length ? null : Math.min(...all), partial: txs.partial || tokens.partial || back.partial };
+}
+
+// Ankr's lists leave out internal transfers, so the coin a swap pays back (a PancakeSwap or four.meme sell
+// for BNB, say) is missing and the sell looks like a loss. For each sent transaction where tokens left the
+// wallet and nothing visible came back, read the wallet's balance just before and just after that block:
+// what's left after the transactions we already know about in that block is the coin that came back.
+const BACK_MAX = 200; // sells checked per chain per statement; more than that is flagged as partial
+const BACK_BATCH = 25; // sells per batched request (two balance reads each)
+
+async function ankrRpcBatch(chain, calls) {
+  await ankrSlot();
+  const res = await fetch(`https://rpc.ankr.com/${CHAINS[chain].ankr}/${process.env.ANKR_API_KEY}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params }))),
+    signal: AbortSignal.timeout(20000),
+  }).catch(() => null);
+  const body = res?.ok ? await res.json().catch(() => null) : null;
+  if (!Array.isArray(body)) {
+    if (res?.status === 429) ankrNext = Math.max(ankrNext, Date.now() + 5000);
+    return null;
+  }
+  const out = new Array(calls.length).fill(null);
+  for (const r of body) if (r && !r.error && Number.isInteger(r.id) && r.id < calls.length) out[r.id] = r.result;
+  return out;
+}
+
+export async function nativeBack(chain, me, txRows, moves, deadline = Infinity) {
+  const byHash = new Map();
+  for (const m of moves) {
+    const k = (m.hash ?? "").toLowerCase();
+    const s = byHash.get(k) ?? { out: false, in: false };
+    if (m.dir === "in") s.in = true;
+    if (m.dir === "out" && m.kind === "token") s.out = true;
+    byHash.set(k, s);
+  }
+  const block = (t) => num(t.blockNumber);
+  const ok = (t) => t.status == null || num(t.status) === 1;
+  const candidates = [];
+  for (const t of txRows) {
+    const s = byHash.get((t.hash ?? "").toLowerCase());
+    if ((t.from ?? "").toLowerCase() !== me || !ok(t) || !s?.out || s.in || !block(t)) continue;
+    candidates.push(t);
+  }
+  candidates.sort((a, b) => block(b) - block(a));
+  const picked = [];
+  const seenBlocks = new Set();
+  for (const t of candidates) {
+    if (seenBlocks.has(block(t))) continue; // one reading per block; it covers every sell in it
+    seenBlocks.add(block(t));
+    picked.push(t);
+  }
+  let partial = picked.length > BACK_MAX;
+  const todo = picked.slice(0, BACK_MAX);
+
+  // What we already know moved the balance in each block: sent value and fees out, plain value in.
+  const known = new Map();
+  for (const t of txRows) {
+    const n = block(t);
+    if (!seenBlocks.has(n)) continue;
+    const f = (t.from ?? "").toLowerCase(), to_ = (t.to ?? "").toLowerCase();
+    let d = known.get(n) ?? 0n;
+    if (f === me) d -= big(t.gasUsed ?? t.cumulativeGasUsed) * big(t.gasPrice) + (ok(t) ? big(t.value) : 0n);
+    if (to_ === me && ok(t)) d += big(t.value);
+    known.set(n, d);
+  }
+
+  const out = [];
+  for (let i = 0; i < todo.length; i += BACK_BATCH) {
+    if (Date.now() > deadline) { partial = true; break; }
+    const group = todo.slice(i, i + BACK_BATCH);
+    const calls = group.flatMap((t) => [
+      ["eth_getBalance", [me, `0x${(block(t) - 1).toString(16)}`]],
+      ["eth_getBalance", [me, `0x${block(t).toString(16)}`]],
+    ]);
+    const r = await ankrRpcBatch(chain, calls);
+    if (!r) { partial = true; continue; }
+    group.forEach((t, j) => {
+      const before = r[2 * j], after = r[2 * j + 1];
+      if (before == null || after == null) { partial = true; return; }
+      const came = big(after) - big(before) - (known.get(block(t)) ?? 0n);
+      if (came <= 0n) return;
+      out.push({ chain, hash: t.hash, ts: num(t.timestamp), from: (t.to ?? "").toLowerCase(), to: me, dir: "in", amount: toUnits(came, 18), asset: nativeAsset(chain), kind: "internal" });
+    });
+  }
+  return { moves: out, partial };
 }
 
 // ---------- Holdings ----------

@@ -719,3 +719,41 @@ test("quick check: a chain the wallet never used costs one call, not eight", asy
     if (old === undefined) delete process.env.BLOCKSCOUT_API_KEY; else process.env.BLOCKSCOUT_API_KEY = old;
   }
 });
+
+test("BNB sells: the BNB a swap pays back is counted (Ankr lists leave it out)", async () => {
+  const { nativeBack } = await import("../core/fetch.mjs");
+  const W = "0x00000000000000000000000000000000000000b5";
+  const ROUTER = "0x10ed43c718714eb63d5aa57b78b54704e256024e";
+  const real = globalThis.fetch;
+  const wei = (bnb) => `0x${(BigInt(Math.round(bnb * 1e6)) * 10n ** 12n).toString(16)}`;
+  const balances = { 0x63: wei(1), 0x64: `0x${(BigInt(wei(1.5)) - 21000n * 10n ** 9n).toString(16)}`, 0x95: wei(2), 0x96: wei(2) };
+  let calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls++;
+    assert.ok(String(url).startsWith("https://rpc.ankr.com/bsc/"));
+    const body = JSON.parse(init.body);
+    return { ok: true, status: 200, json: async () => body.map((c) => ({ jsonrpc: "2.0", id: c.id, result: balances[Number(c.params[1])] })) };
+  };
+  try {
+    const txRows = [
+      { hash: "0xsell", blockNumber: "0x64", timestamp: "0x10", from: W, to: ROUTER, value: "0x0", gasUsed: "0x5208", gasPrice: "0x3b9aca00", status: "0x1" },
+      { hash: "0xgift", blockNumber: "0x96", timestamp: "0x20", from: W, to: ROUTER, value: "0x0", gasUsed: "0x0", gasPrice: "0x0", status: "0x1" },
+      { hash: "0xbuy", blockNumber: "0x70", timestamp: "0x18", from: W, to: ROUTER, value: wei(1), gasUsed: "0x0", gasPrice: "0x0", status: "0x1" },
+    ];
+    const moves = [
+      { hash: "0xsell", dir: "out", kind: "token" },
+      { hash: "0xgift", dir: "out", kind: "token" },
+      { hash: "0xbuy", dir: "out", kind: "native" }, { hash: "0xbuy", dir: "in", kind: "token" },
+    ];
+    const r = await nativeBack("bnb", W, txRows, moves);
+    assert.equal(r.partial, false);
+    assert.equal(r.moves.length, 1, "only the sell paid BNB back; the plain token send and the buy add nothing");
+    assert.equal(r.moves[0].hash, "0xsell");
+    assert.equal(r.moves[0].dir, "in");
+    assert.equal(r.moves[0].asset.symbol, "BNB");
+    assert.ok(Math.abs(r.moves[0].amount - 0.5) < 1e-12, `got ${r.moves[0].amount}`);
+    assert.equal(calls, 1, "all balance reads go in one batched request");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
