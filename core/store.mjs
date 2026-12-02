@@ -46,6 +46,11 @@ export async function setIfNew(key, value) {
   save();
   return true;
 }
+// Like setIfNew, with an expiry (seconds). The file store ignores expiry.
+export async function setIfNewEx(key, value, seconds) {
+  if (storeKind() === "redis") return (await redis(["SET", key, value, "NX", "EX", seconds])) === "OK";
+  return setIfNew(key, value);
+}
 export async function get(key) {
   if (storeKind() === "redis") return redis(["GET", key]);
   return load().kv[key] ?? null;

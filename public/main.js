@@ -495,6 +495,7 @@ $("name-save").addEventListener("click", async () => {
     pf.profile = profile;
     if (current) { current.profileName = r.name; current.profile = profile; }
     keepProfile({ ...profile, wallets: [...new Set([...(savedProfile()?.wallets ?? []), ...wallets])] });
+    linkDaily();
     fillSummary(profile);
     pfView("summary");
     $("name-msg").textContent = "✓ Saved. Your shared card uses the new name from your next statement.";
@@ -597,18 +598,19 @@ function render(s, { part = false } = {}) {
   const shareUrl = `${location.origin}/s/${s.shareId ?? encodeURIComponent(s.share)}${live && s.refCode ? `?r=${s.refCode}` : ""}`;
   const cardUrl = `/api/card?d=${encodeURIComponent(s.share)}`;
   $("card").src = cardUrl;
+  if (live && s.share) store.set("os_last_share", s.share); // for "about you" daily questions
   $("download").href = cardUrl;
   $("tier-name").textContent = s.tier.name;
   $("tier-creature").src = `/creatures/${s.tier.key}.svg`;
   $("tier-creature").alt = s.tier.name;
-  $("tier-creature").onclick = (e) => burstAt(e.currentTarget, { count: 80 });
+  $("tier-creature").onclick = (e) => burstAt(btn, { count: 80 });
   $("tier-line").textContent = s.tier.line;
   $("tier-fill").style.width = `${(s.tier.level / s.tier.of) * 100}%`;
   $("tier-next").textContent = s.tier.next ? `Level ${s.tier.level} of ${s.tier.of}. ${usd(s.tier.next.needUsd, true)} more volume to become a ${s.tier.next.name}.` : `Level ${s.tier.level} of ${s.tier.of}. The top of the ocean food chain.`;
   const trades = s.trading?.trades ? ` · ${s.trading.trades.toLocaleString()} trades on Hyperliquid` : "";
   const tweet = `My Onchain Wrapped${s.periodLabel.length === 4 ? ` ${s.periodLabel}` : ""}: ${s.addresses.length > 1 ? `across ${s.addresses.length} wallets, I'm` : "I'm"} a ${s.tier.name} ${EMOJI[s.tier.key] ?? ""}\n\n${usd(s.tierVolumeUsd, true)} volume · ${s.txCount.toLocaleString()} txns${trades} · lived on ${s.topChain?.name ?? "the chain"}\n\nGet your wallet's statement 👇 #OnchainWrapped`;
   $("share-x").href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweet)}&url=${encodeURIComponent(shareUrl)}`;
-  $("share-x").onclick = (e) => { burstAt(e.currentTarget, { count: 50, power: 9 }); join(true); };
+  $("share-x").onclick = (e) => { burstAt(btn, { count: 50, power: 9 }); join(true); };
   $("download").onclick = () => join(true);
   $("copy").onclick = async () => {
     await navigator.clipboard.writeText(shareUrl).catch(() => {});
@@ -946,3 +948,160 @@ if (qs.get("address")) {
   if (qs.get("to")) $("to").value = qs.get("to");
   run(list.join(","), $("from").value, $("to").value);
 }
+
+// ---------- Daily streak + question of the day ----------
+// A random id for this browser. Streak and XP live on the server under it until there's a profile,
+// then they move onto the profile (and show on the profile page).
+const VIDK = "os_vid";
+let vid = store.get(VIDK);
+if (!/^v_[a-f0-9]{16}$/.test(vid ?? "")) {
+  vid = `v_${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  store.set(VIDK, vid);
+}
+let daily = null, qTimer = null, qLive = null, answering = false;
+async function dpost(body) {
+  const r = await fetch("/api/daily", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ vid, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || "Something went wrong"), { status: r.status });
+  return j;
+}
+const untilReset = (ms) => { const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000); return h ? `${h}h ${m}m` : `${m}m`; };
+function drawStreak(s) {
+  $("d-count").textContent = s.streak;
+  $("d-unit").textContent = s.streak === 1 ? "day" : "days";
+  document.querySelector(".d-flame").classList.toggle("off", !s.streak);
+  $("d-best").textContent = s.best > s.streak ? `Best: ${s.best}` : "";
+  $("d-xp").textContent = `${s.xp.toLocaleString("en-US")} XP`;
+  $("d-week").replaceChildren(...[1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const li = el("li", [i <= s.weekDone ? "done" : "", !s.claimedToday && i === s.weekDone + 1 ? "today" : "", i === 7 ? "gift" : ""].filter(Boolean).join(" "));
+    li.append(`+${i}`, el("small", null, `day ${i}`));
+    return li;
+  }));
+  const b = $("d-claim");
+  b.disabled = s.claimedToday;
+  b.textContent = s.claimedToday ? `Claimed ✓ · next in ${untilReset(s.resetsInMs)}` : `Claim +${s.nextXp} XP${s.nextBonus ? ` + ${s.nextBonus} bonus 🎁` : ""}`;
+  const note = $("d-note");
+  note.replaceChildren();
+  const p = savedProfile();
+  if (daily?.linked && p?.name) {
+    note.append("Shown on ");
+    const a = el("a", null, "your profile page");
+    a.href = pageUrl(p.name);
+    note.append(a, ".");
+  } else if (s.streak || s.xp) note.append("Saved in this browser only. Get your statement, prove your wallet and pick a name to keep it on your profile.");
+  else note.append("Come back every day: day 1 is 1 XP, day 7 is 7 XP plus a 5 XP bonus. Miss a day and it starts again.");
+}
+function drawQuizIntro(q) {
+  const lvl = $("d-lvl");
+  const personal = q.personalDay && !!store.get("os_last_share");
+  const key = personal ? "personal" : q.level;
+  lvl.className = `d-lvl ${key}`;
+  lvl.textContent = personal ? "About you" : q.label;
+  $("d-blurb").textContent = personal
+    ? "Today's question is about your own statement. How well do you know your wallet?"
+    : `${q.level === "beginner" ? "A" : "An"} ${q.label.toLowerCase()} crypto question. Get it right for +${q.xp} XP.`;
+  $("d-start").textContent = q.started ? "Continue (the timer is running)" : `Start · ${personal ? 15 : q.seconds}s`;
+}
+function showPane(which) { ["intro", "live", "done"].forEach((k) => ($(`d-${k}`).hidden = k !== which)); }
+function optionButtons(container, options, onPick) {
+  container.replaceChildren(...options.map((text, i) => {
+    const b = el("button");
+    b.type = "button";
+    b.textContent = `${"ABCD"[i]}.  ${text}`;
+    if (onPick) b.onclick = () => onPick(i); else b.disabled = true;
+    return b;
+  }));
+}
+function runLive(live) {
+  qLive = live;
+  showPane("live");
+  const lvl = $("d-lvl");
+  lvl.className = `d-lvl ${live.level}`;
+  lvl.textContent = live.label;
+  $("d-q").textContent = live.q;
+  optionButtons($("d-opts"), live.options, (i) => submitAnswer(i));
+  const ends = Date.now() + live.remainingMs, total = live.seconds * 1000;
+  clearInterval(qTimer);
+  const tick = () => {
+    const left = Math.max(0, ends - Date.now());
+    $("d-bar").style.width = `${(left / total) * 100}%`;
+    $("d-bar").classList.toggle("low", left < 5000);
+    $("d-lvl").textContent = `${live.label} · ${Math.ceil(left / 1000)}s`;
+    if (!left) { clearInterval(qTimer); submitAnswer(-1); }
+  };
+  tick();
+  qTimer = setInterval(tick, 200);
+}
+function showResult(r) {
+  clearInterval(qTimer);
+  showPane("done");
+  $("d-verdict").textContent = r.correct ? `Correct! +${r.gained} XP` : r.late ? "Time's up" : "Not quite";
+  $("d-q2").textContent = r.q ?? "";
+  optionButtons($("d-opts2"), r.options ?? [], null);
+  [...$("d-opts2").children].forEach((b, i) => { if (i === r.answer) b.classList.add("right"); else if (i === r.picked) b.classList.add("wrong"); });
+  $("d-why").textContent = r.why ?? "";
+  $("d-next").textContent = `New question in ${untilReset(daily?.resetsInMs ?? 0)}.`;
+}
+async function submitAnswer(i) {
+  if (answering) return;
+  answering = true;
+  [...$("d-opts").children].forEach((b) => (b.disabled = true));
+  try {
+    const r = await dpost({ action: "answer", choice: i });
+    if (r.state) { daily = { ...daily, ...r.state }; drawStreak(daily); }
+    showResult(r);
+  } catch (e) {
+    $("d-blurb").textContent = e.message;
+    showPane("intro");
+  } finally { answering = false; }
+}
+$("d-start").addEventListener("click", async () => {
+  $("d-start").disabled = true;
+  try {
+    const r = await dpost({ action: "start", share: store.get("os_last_share") || undefined });
+    if (r.done) showResult(r.done); else runLive(r.live);
+  } catch (e) {
+    $("d-blurb").textContent = e.message;
+  } finally { $("d-start").disabled = false; }
+});
+$("d-claim").addEventListener("click", async () => {
+  const btn = $("d-claim");
+  btn.disabled = true;
+  try {
+    const r = await dpost({ action: "claim" });
+    daily = { ...daily, ...r };
+    drawStreak(daily);
+    if (r.gained && typeof burstAt === "function") burstAt(btn, { count: r.gained >= 7 ? 90 : 40 });
+  } catch (err) {
+    $("d-note").textContent = err.message;
+    $("d-claim").disabled = false;
+  }
+});
+async function linkDaily() {
+  const p = savedProfile();
+  const wallets = (p?.wallets ?? []).filter((a) => proofs[a]);
+  if (!p || !wallets.length) return;
+  try {
+    const r = await dpost({ action: "link", wallets, proofs: Object.fromEntries(wallets.map((a) => [a, proofs[a]])) });
+    daily = r;
+    drawDaily();
+  } catch { /* no profile on the server yet, or proofs expired: keep the browser streak */ }
+}
+function drawDaily() {
+  if (!daily) return;
+  drawStreak(daily);
+  const q = daily.quiz;
+  if (q.done) showResult(q.result);
+  else { drawQuizIntro(q); showPane("intro"); }
+  $("daily").hidden = false;
+}
+async function loadDaily() {
+  try {
+    const r = await fetch(`/api/daily?vid=${vid}`);
+    if (!r.ok) return;
+    daily = await r.json();
+    drawDaily();
+    if (!daily.linked) linkDaily();
+  } catch { /* the daily box just stays hidden */ }
+}
+loadDaily();

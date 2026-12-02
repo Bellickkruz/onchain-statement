@@ -15,6 +15,7 @@ import { provesOwner } from "./verify.mjs";
 import { readShare } from "./share.mjs";
 import { saveShare } from "./links.mjs";
 import { TIERS } from "./tiers.mjs";
+import { dailyOf } from "./daily.mjs";
 
 export const PROFILE_VERSION = 2;
 const tierIndex = (k) => Math.max(0, TIERS.findIndex((t) => t.key === k));
@@ -69,7 +70,8 @@ export async function publicProfile(name) {
   const y = new Date().getUTCFullYear();
   let referrals = 0;
   for (const w of p.wallets) referrals += (await store.zscore(`lb:ref:${y}`, w)) ?? 0;
-  return { name: p.name, x: p.x, avatar: p.avatar, best: p.best, share: p.share, referrals, wallets: p.wallets.length };
+  const d = await dailyOf(p.id).catch(() => null);
+  return { name: p.name, x: p.x, avatar: p.avatar, best: p.best, share: p.share, referrals, wallets: p.wallets.length, streak: d?.streak ?? 0, bestStreak: d?.best ?? 0, xp: d?.xp ?? 0 };
 }
 
 export async function profileByName(name) {

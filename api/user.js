@@ -25,7 +25,8 @@ export default async function handler(req, res) {
   let stats = null;
   try { stats = entry ? JSON.parse((await store.get(`prof:${entry}`)) ?? "null") : null; } catch { stats = null; }
   const tier = tierByKey(stats?.tier ?? p.best);
-  const referrals = (await publicProfile(p.name).catch(() => null))?.referrals ?? 0;
+  const pub = await publicProfile(p.name).catch(() => null);
+  const referrals = pub?.referrals ?? 0;
   const avatar = p.avatar ?? tier.key;
   const ref = p.wallets[0] ? refCodeFor(p.wallets[0]) : "";
   const img = p.share ? `${site}/api/card?id=${p.share}` : null;
@@ -59,6 +60,8 @@ ${p.x ? `<p class="x"><a style="color:#d4ff3a" href="https://x.com/${esc(p.x)}" 
   ${volume ? `<div class="stat"><span>Volume</span><b>${esc(money(volume))}</b></div>` : ""}
   ${stats?.c ? `<div class="stat"><span>Top chain</span><b>${esc(stats.c)}</b></div>` : ""}
   <div class="stat"><span>Referrals</span><b>${referrals}</b></div>
+  <div class="stat"><span>Daily streak</span><b>🔥 ${pub?.streak ?? 0}</b></div>
+  <div class="stat"><span>XP</span><b>${(pub?.xp ?? 0).toLocaleString("en-US")}</b></div>
 </div>
 ${img ? `<img class="card" src="${esc(img)}" alt="${esc(p.name)}'s Onchain Wrapped card">` : ""}
 <a class="cta" href="${esc(site)}/${ref ? `?r=${esc(ref)}` : ""}">What sea creature are you? →</a>

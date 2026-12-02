@@ -757,3 +757,83 @@ test("BNB sells: the BNB a swap pays back is counted (Ankr lists leave it out)",
     globalThis.fetch = real;
   }
 });
+
+test("daily: 90 questions, 30 per level, each with 4 options and a valid answer", async () => {
+  const { ALL_QUESTIONS, BANK } = await import("../core/questions.mjs");
+  const { questionFor, LAUNCH } = await import("../core/daily.mjs");
+  assert.equal(ALL_QUESTIONS.length, 90);
+  for (const l of ["beginner", "intermediate", "expert"]) assert.equal(BANK[l].length, 30);
+  for (const q of ALL_QUESTIONS) { assert.equal(q.options.length, 4, q.id); assert.ok(q.a >= 0 && q.a < 4, q.id); assert.equal(new Set(q.options).size, 4, q.id); assert.ok(q.why, q.id); }
+  const ids = new Set(Array.from({ length: 90 }, (_, d) => questionFor(LAUNCH + d).id));
+  assert.equal(ids.size, 90, "every question once in 90 days");
+  assert.deepEqual([0, 1, 2].map((d) => questionFor(LAUNCH + d).level), ["beginner", "intermediate", "expert"]);
+});
+
+test("daily: streak XP climbs 1..7 (+5 on day 7), restarts the cycle, and breaks after a missed day", async () => {
+  const { claim, DAY_MS, dailyState } = await import("../core/daily.mjs");
+  const vid = "v_00000000000000a1";
+  const t0 = Date.UTC(2026, 11, 3, 9);
+  const gains = [];
+  for (let d = 0; d < 9; d++) gains.push((await claim(vid, t0 + d * DAY_MS)).gained);
+  assert.deepEqual(gains, [1, 2, 3, 4, 5, 6, 12, 1, 2]);
+  const again = await claim(vid, t0 + 8 * DAY_MS + 3600e3);
+  assert.equal(again.gained, 0, "one claim a day");
+  const s = await dailyState(vid, t0 + 8 * DAY_MS);
+  assert.equal(s.streak, 9); assert.equal(s.xp, 36); assert.equal(s.weekDone, 2);
+  const broken = await dailyState(vid, t0 + 10 * DAY_MS);
+  assert.equal(broken.streak, 0, "missed a day");
+  assert.equal((await claim(vid, t0 + 10 * DAY_MS)).streak, 1);
+});
+
+test("daily: the question is timed on the server, one try, answer hidden until you answer", async () => {
+  const { startQuestion, answerQuestion, DAY_MS } = await import("../core/daily.mjs");
+  const t = Date.UTC(2026, 11, 2, 10); // launch day: a beginner question (15 s)
+  const vid = "v_00000000000000b2";
+  const s1 = await startQuestion(vid, null, t);
+  assert.ok(s1.live && !("correct" in s1.live) && !("a" in s1.live), "no answer in the question");
+  const again = await startQuestion(vid, null, t + 10_000);
+  assert.ok(again.live.remainingMs <= 5000, "reloading doesn't restart the timer");
+  const store = await import("../core/store.mjs");
+  const rec = JSON.parse(await store.get(`dq:s:${vid}:${Math.floor(t / DAY_MS)}`));
+  const r = await answerQuestion(vid, rec.correct, t + 12_000);
+  assert.equal(r.correct, true); assert.equal(r.gained, 2);
+  const twice = await answerQuestion(vid, rec.correct, t + 13_000);
+  assert.equal(twice.already, true); assert.equal(twice.state.xp, 2, "no double XP");
+  const late = "v_00000000000000b3";
+  await startQuestion(late, null, t);
+  const rec2 = JSON.parse(await store.get(`dq:s:${late}:${Math.floor(t / DAY_MS)}`));
+  const lr = await answerQuestion(late, rec2.correct, t + 40_000);
+  assert.equal(lr.late, true); assert.equal(lr.correct, false); assert.equal(lr.gained, 0);
+});
+
+test("daily: 'about you' questions come from the signed statement card", async () => {
+  const { personalQuestion, LAUNCH } = await import("../core/daily.mjs");
+  const card = { w: ME, n: 1, t: "shark", v: 784200, x: 1284, c: "Base", g: 214, p: "2026" };
+  const day = LAUNCH + 4; // first personal day: chain
+  const q = personalQuestion(card, day);
+  assert.equal(q.options[q.a], "Base"); assert.equal(new Set(q.options).size, 4);
+  const v = personalQuestion(card, day + 5);
+  assert.equal(v.options[v.a], "$100K – $1M");
+  const x = personalQuestion(card, day + 10);
+  assert.equal(x.options[x.a], "1,000 – 5,000");
+  const g = personalQuestion(card, day + 15);
+  assert.equal(g.options[g.a], "$100 – $1,000");
+  assert.equal(personalQuestion({ ...card, demo: 1 }, day), null);
+});
+
+test("daily: a browser's streak moves onto the profile, which shows it publicly", async () => {
+  const { claim, linkProfile, DAY_MS } = await import("../core/daily.mjs");
+  const { saveProfile, publicProfile } = await import("../core/profiles.mjs");
+  const W = "0x00000000000000000000000000000000000000d7";
+  const vid = "v_00000000000000c4";
+  const now = Date.now();
+  await claim(vid, now - DAY_MS);
+  await claim(vid, now);
+  await saveProfile({ wallets: [W], proofs: own(W), name: "streaker" });
+  await assert.rejects(linkProfile(vid, [W], {}), /Prove/);
+  const s = await linkProfile(vid, [W], own(W));
+  assert.equal(s.linked, true); assert.equal(s.streak, 2); assert.equal(s.xp, 3);
+  assert.equal((await claim(vid, now)).gained, 0, "today's claim carried over");
+  const pub = await publicProfile("streaker");
+  assert.equal(pub.streak, 2); assert.equal(pub.xp, 3);
+});

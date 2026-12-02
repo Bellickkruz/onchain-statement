@@ -47,6 +47,36 @@
     <p class="error" id="error" role="alert" hidden></p>
   </section>
 
+  <section class="daily" id="daily" hidden aria-label="Daily streak and question">
+    <div class="d-card d-streak">
+      <div class="d-head"><span class="kicker">Daily streak</span><span class="d-xp" id="d-xp">0 XP</span></div>
+      <div class="d-big"><span class="d-flame" aria-hidden="true">🔥</span><b id="d-count">0</b><span id="d-unit">days</span><small class="muted" id="d-best"></small></div>
+      <ol class="d-week" id="d-week" aria-label="This week's streak"></ol>
+      <button class="btn btn-lime" id="d-claim" type="button">Claim +1 XP</button>
+      <p class="d-note" id="d-note"></p>
+    </div>
+    <div class="d-card d-quiz">
+      <div class="d-head"><span class="kicker">Question of the day</span><span class="d-lvl" id="d-lvl"></span></div>
+      <div id="d-intro">
+        <p class="d-blurb" id="d-blurb"></p>
+        <button class="btn btn-ghost" id="d-start" type="button">Start</button>
+        <p class="muted d-small">One try. The timer starts when you tap Start.</p>
+      </div>
+      <div id="d-live" hidden>
+        <div class="d-timer"><span id="d-bar"></span></div>
+        <p class="d-q" id="d-q"></p>
+        <div class="d-opts" id="d-opts"></div>
+      </div>
+      <div id="d-done" hidden>
+        <p class="d-verdict" id="d-verdict"></p>
+        <p class="d-q d-q-small" id="d-q2"></p>
+        <div class="d-opts" id="d-opts2"></div>
+        <p class="d-why" id="d-why"></p>
+        <p class="muted d-small" id="d-next"></p>
+      </div>
+    </div>
+  </section>
+
   <section class="loading" id="loading" hidden>
     <div class="bubbles"><span></span><span></span><span></span></div>
     <p id="loading-text">Diving into the chains…</p>
